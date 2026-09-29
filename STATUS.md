@@ -51,3 +51,13 @@ Evolution/webhook, agenda, providers/serviços em tabelas próprias, tools de ag
 - Corrigidos adapters Supabase e LLM para chamar globalThis.fetch com receiver correto.
 - 20 testes, lint e typecheck passaram. Teste no runtime workerd confirmou ambos os adapters com HTTP 200 e duas chamadas externas simuladas; não é validação das credenciais remotas.
 - Validação ponta a ponta no Worker publicado permanece pendente após novo deploy.
+
+## Webhook Evolution — implementação de 29/09/2026
+
+- Usuário forneceu run 1c436fc1-ddf7-4996-91e4-e6bebc07ca5a do Worker publicado; Supabase confirmou completed, modelo real e exatamente duas mensagens. M1 também validado no Cloudflare.
+- Implementada rota autenticada /webhooks/evolution, normalização de texto, filtro de grupos/fromMe e isolamento por instância configurada.
+- Durable Object SQLite serializa conversas e guarda deduplicação/estado de envio; timeout ambíguo não dispara reenvio automático.
+- 26 testes, lint e typecheck passaram; smoke workerd verificou rota + Durable Object, sequência e duplicata com upstreams simulados. Wrangler dry-run passou.
+- Corrigido Content-Type JSON com charset UTF-8 no endpoint administrativo para clientes Windows PowerShell antigos.
+- Pendente: secrets EVOLUTION_API_KEY e EVOLUTION_WEBHOOK_SECRET no Worker, configurar URL/header na Evolution e teste WhatsApp real. Acesso à Evolution falhou nesta sessão; painel Cloudflare previamente bloqueado. Não foi ativado webhook remoto nem enviado WhatsApp.
+- M3 ainda incompleto: sem recuperação automática de falhas, retenção de marcadores, mídia ou teste real de entrega.

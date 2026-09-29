@@ -1,3 +1,5 @@
+import {receiveWebhook,processInbound,sendText} from './evolution.ts';
+import type {ConversationNamespace,DeliveryStorage,Inbound} from './evolution.ts';
 import {createHandler} from './http.ts';
 import {SupabaseRepository} from './repository.ts';
 import {ChatProvider} from './provider.ts';
@@ -6,7 +8,7 @@ export type Env = Record<string, string | undefined>;
 type Handler = (request: Request) => Promise<Response>;
 const handlers = new WeakMap<Env, Handler>();
 
-export function configuredHandler(env: Env): Handler {
+export function configuredServices(env: Env) {
   const required = (name: string) => {
     const value = env[name];
     if (!value) throw new Error('Missing configuration');
@@ -14,20 +16,37 @@ export function configuredHandler(env: Env): Handler {
   };
   const provider = required('LLM_PROVIDER');
   if (provider !== 'openrouter' && provider !== 'openai') throw new Error('Invalid provider');
-  return createHandler(
-    new SupabaseRepository({
+  return {repo: new SupabaseRepository({
       url: required('SUPABASE_URL'),
       key: env.SUPABASE_SECRET_KEY || required('SUPABASE_SERVICE_ROLE_KEY'),
       organization: required('ORGANIZATION_ID'),
       agent: required('AGENT_ID'),
     }),
-    new ChatProvider({
+    provider: new ChatProvider({
       provider,
       key: required(provider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'OPENAI_API_KEY'),
       model: required(provider === 'openrouter' ? 'OPENROUTER_MODEL' : 'OPENAI_MODEL'),
     }),
-    required('AGENT_TEST_TOKEN'),
-  );
+  }; 
+}
+
+export function configuredHandler(env:Env):Handler {
+  const {repo,provider}=configuredServices(env);
+  return createHandler(repo,provider,env.AGENT_TEST_TOKEN??'');
+}
+
+export class WhatsAppConversation {
+  private tail:Promise<unknown>=Promise.resolve();
+  constructor(private ctx:{storage:DeliveryStorage},private env:Env){}
+  async fetch(request:Request):Promise<Response>{
+    const input=await request.json() as Inbound;
+    const task=this.tail.then(async()=>{
+      const {repo,provider}=configuredServices(this.env);
+      return processInbound(input,this.ctx.storage,repo,provider,(number,text)=>sendText(this.env,number,text));
+    });
+    this.tail=task.catch(()=>undefined);
+    return task;
+  }
 }
 
 export default {
@@ -36,6 +55,7 @@ export default {
     if (path === '/health' && request.method === 'GET') {
       return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers'}, {headers: {'Cache-Control': 'no-store'}});
     }
+    if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (path !== '/api/agent/test') return Response.json({error: 'not_found'}, {status: 404});
     // The development endpoint is opt-in on a publicly reachable Worker.
     if (env.ENABLE_AGENT_TEST_ENDPOINT !== 'true') return Response.json({error: 'not_found'}, {status: 404});

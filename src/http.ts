@@ -5,7 +5,7 @@ export function createHandler(repo:Repository,provider:Provider,token:string){
   if(token.length<32) throw new Error('AGENT_TEST_TOKEN must contain at least 32 characters');
   let windowStart=Date.now(), requests=0;
   return async(req:Request):Promise<Response>=>{
-    const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
+    const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'}});
     if(new URL(req.url).pathname==='/health'&&req.method==='GET')return json({status:'ok',service:'ambern-agent',mode:'development'});
     if(new URL(req.url).pathname!=='/api/agent/test')return json({error:'not_found'},404);
     if(req.method!=='POST')return json({error:'method_not_allowed'},405);

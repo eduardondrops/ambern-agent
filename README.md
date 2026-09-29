@@ -74,3 +74,41 @@ Configuração em Workers Builds:
 Validação local: `npm run cf:check` empacota sem publicar. Em produção, `/health` funciona sem secrets. O endpoint `/api/agent/test` fica desativado por padrão. Para habilitá-lo, configurar `ENABLE_AGENT_TEST_ENDPOINT=true` e cadastrar como secrets de runtime `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`), `OPENROUTER_API_KEY` e `AGENT_TEST_TOKEN` (32+ caracteres). Não colocar esses valores em variáveis de build nem no repositório.
 
 O rate limit atual é por isolate, não global. O webhook Evolution ainda não foi implementado; não configurar a Evolution para uma rota inexistente. Deploy do Worker não equivale a WhatsApp funcional.
+
+## Webhook Evolution (demo)
+
+Rota: `POST /webhooks/evolution`. Configurar na instância `ambern-agent`:
+
+- URL: `https://ambern-agent.eduardonunesdrops.workers.dev/webhooks/evolution`
+- enabled: true; byEvents: false; base64: false.
+- Evento: apenas `MESSAGES_UPSERT`.
+- Header personalizado: `Authorization: Bearer <EVOLUTION_WEBHOOK_SECRET>`.
+
+Antes de ativar, cadastrar dois secrets de runtime no Worker:
+`EVOLUTION_API_KEY` (chave da instância Evolution) e `EVOLUTION_WEBHOOK_SECRET`
+(segredo aleatório, pelo menos 32 caracteres, igual ao header da Evolution).
+`EVOLUTION_API_URL` e `EVOLUTION_INSTANCE` estão no Wrangler; o deploy cria
+`WHATSAPP_CONVERSATIONS` automaticamente como Durable Object SQLite.
+
+A rota retorna 503 enquanto o secret/binding não está configurado, 401 para
+credencial inválida, 200 para mensagens ignoradas/enviadas e 409 para duplicatas
+cujo processamento ficou incompleto. Nunca use o token do endpoint de teste como
+URL pública. O payload externo não define tenant nem endereço da Evolution.
+
+Somente texto em conversa individual é suportado. Grupos, mensagens próprias,
+mídia e importações append são ignorados. JIDs LID exigem remoteJidAlt numérico.
+Persistência e processamento sequencial por conversa usam Durable Objects;
+mensagens e runs continuam no Supabase. A deduplicação inclui tenant, instância,
+contato e ID da mensagem. Não há garantia de exatamente uma entrega externa:
+se houver timeout após tentativa de envio, marca uncertain e não reenvia
+automaticamente. Execuções failed/processing/sending remanescentes precisam de
+inspeção manual; não há recuperação automática nem painel de reenvio nesta versão.
+Retenção dos marcadores ainda precisa ser definida antes de uso comercial.
+
+Validar com outro número de WhatsApp após ativar: texto, resposta, run completed,
+duas mensagens no Supabase; depois duplicata do mesmo evento sem novo envio.
+Não declarar M3 completo antes desse teste real.
+
+`node scripts/check-webhook-runtime.mjs` verifica Worker + Durable Object com
+serviços externos simulados usando dependências transitivas do Wrangler fixado
+no lockfile. Não usa credenciais nem envia mensagens reais.
