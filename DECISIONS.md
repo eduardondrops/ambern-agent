@@ -1,0 +1,10 @@
+# Decisões
+
+- 2026-09-29: core separado de transporte HTTP e persistência; Node 24 local, Cloudflare posterior.
+- REST/RPC Supabase via fetch, sem SDK de runtime; transações residem no Postgres.
+- Primeira superfície é endpoint administrativo vinculado a tenant/agente configurados.
+- RLS de leitura por memberships; alterações via backend. Sem signup/dashboard nesta fase.
+- Idempotência por organization_id + request_id; transação begin/finish e índice único para uma execução pendente por conversa.
+- LLM inicialmente classifica intenção em JSON; backend renderiza respostas com fatos. Um smoke com modelo gratuito inventou qualificação de profissionais e possibilidade de agendamento; geração livre foi removida deste marco.
+- OpenRouter free pode variar o modelo por chamada. Avaliação futura deve fixar modelo para comparações reprodutíveis.
+- TypeScript 5.9.3 escolhido para compatibilidade com typescript-eslint 8; não forçar peer dependencies incompatíveis.
