@@ -59,3 +59,18 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 - Health indica processo vivo, não disponibilidade das integrações.
 
 Consulte `STATUS.md`, `PIPELINE.md`, `ROADMAP.md` e `DECISIONS.md`.
+
+## Cloudflare Workers
+
+O entrypoint é `src/worker.ts`, configurado em `wrangler.jsonc`. `src/server.ts` permanece exclusivo do desenvolvimento Node local.
+
+Configuração em Workers Builds:
+
+- Repositório: eduardondrops/ambern-agent; branch: main; diretório raiz: `/`.
+- Build command: `npm run check`.
+- Deploy command: `npm run deploy` (ou `npx wrangler deploy`).
+- Node: 24 (`NODE_VERSION=24` no ambiente de build, se necessário).
+
+Validação local: `npm run cf:check` empacota sem publicar. Em produção, `/health` funciona sem secrets. O endpoint `/api/agent/test` fica desativado por padrão. Para habilitá-lo, configurar `ENABLE_AGENT_TEST_ENDPOINT=true` e cadastrar como secrets de runtime `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`), `OPENROUTER_API_KEY` e `AGENT_TEST_TOKEN` (32+ caracteres). Não colocar esses valores em variáveis de build nem no repositório.
+
+O rate limit atual é por isolate, não global. O webhook Evolution ainda não foi implementado; não configurar a Evolution para uma rota inexistente. Deploy do Worker não equivale a WhatsApp funcional.

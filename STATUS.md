@@ -35,3 +35,11 @@ Evoluir estados e tools da clínica demonstrativa (M2), depois integrar Evolutio
 ## Ainda não implementado
 
 Evolution/webhook, agenda, providers/serviços em tabelas próprias, tools de agendamento, extração de campos, resumo de memória, filas, notificações de handoff, Auth/Resend/dashboard e deploy Cloudflare. Fases 0–3 estão parcialmente realizadas; não foram declaradas integralmente concluídas.
+
+## Adaptação Cloudflare — 29/09/2026
+
+- Adicionado entrypoint fetch de Worker, configuração Wrangler e scripts de deploy.
+- 19 testes, lint, typecheck e build passaram.
+- Endpoint administrativo desativado por padrão no Worker e autenticado quando habilitado.
+- Painel Cloudflare bloqueou o navegador do agente na verificação contra bots; log original e resultado remoto do deploy ainda não confirmados.
+- Wrangler 4.143.0 dry-run passou: bundle 11.55 KiB (gzip 3.96 KiB), sem autenticação ou publicação remota.

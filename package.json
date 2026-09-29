@@ -1,7 +1,7 @@
 {
   "name": "ambern-agent",
   "version": "0.1.0",
-  "description": "Ambern multi-tenant receptionist engine \u2014 milestone 1 foundation",
+  "description": "Ambern multi-tenant receptionist engine — milestone 1 foundation",
   "directories": {
     "test": "tests"
   },
@@ -11,7 +11,10 @@
     "test": "npm run build && node --test dist/tests/*.test.js",
     "start": "node --env-file=.env dist/src/server.js",
     "check": "npm run lint && npm run typecheck && npm test",
-    "lint": "eslint src tests"
+    "lint": "eslint src tests",
+    "deploy": "wrangler deploy",
+    "cf:check": "wrangler deploy --dry-run",
+    "cf:dev": "wrangler dev"
   },
   "keywords": [],
   "author": "",
@@ -22,7 +25,8 @@
     "eslint": "9.39.5",
     "supabase": "2.118.0",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.71.0"
+    "typescript-eslint": "8.71.0",
+    "wrangler": "4.143.0"
   },
   "private": true,
   "engines": {
