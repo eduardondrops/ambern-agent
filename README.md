@@ -86,7 +86,7 @@ Rota: `POST /webhooks/evolution`. Configurar na instância `ambern-agent`:
 
 Antes de ativar, cadastrar dois secrets de runtime no Worker:
 `EVOLUTION_API_KEY` (chave da instância Evolution) e `EVOLUTION_WEBHOOK_SECRET`
-(segredo aleatório, pelo menos 32 caracteres, igual ao header da Evolution).
+(valor não vazio, exatamente igual ao header da Evolution; recomenda-se aleatório).
 `EVOLUTION_API_URL` e `EVOLUTION_INSTANCE` estão no Wrangler; o deploy cria
 `WHATSAPP_CONVERSATIONS` automaticamente como Durable Object SQLite.
 

@@ -26,18 +26,21 @@ export function normalizeEvent(value:any,instance:string,organization:string):In
 export async function receiveWebhook(request:Request,env:Vars,namespace?:ConversationNamespace):Promise<Response>{
   if(request.method!=='POST')return json({error:'method_not_allowed'},405);
   const secret=env.EVOLUTION_WEBHOOK_SECRET;
-  if(!secret||secret.length<32||!namespace||!env.EVOLUTION_INSTANCE||!env.ORGANIZATION_ID||!env.EVOLUTION_API_URL||!env.EVOLUTION_API_KEY)return json({error:'webhook_not_configured'},503);
+  if(!secret)return json({error:'webhook_not_configured'},503);
   const got=Buffer.from(request.headers.get('authorization')??''),expected=Buffer.from('Bearer '+secret);
   if(got.length!==expected.length||!timingSafeEqual(got,expected))return json({error:'unauthorized'},401);
+  const missing=['EVOLUTION_INSTANCE','ORGANIZATION_ID','EVOLUTION_API_URL','EVOLUTION_API_KEY'].filter(name=>!env[name]);
+  if(!namespace)missing.push('WHATSAPP_CONVERSATIONS');
+  if(missing.length)return json({error:'webhook_not_configured',missing},503);
   if(!request.headers.get('content-type')?.includes('application/json'))return json({error:'unsupported_media_type'},415);
   try {
     const reader=request.body?.getReader();let size=0;const chunks:Uint8Array[]=[];
     if(reader)while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>65536){await reader.cancel();throw new AppError('payload_too_large',413)}chunks.push(value);}
     let payload:unknown;try{payload=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new AppError('invalid_json',400)}
-    const input=normalizeEvent(payload,env.EVOLUTION_INSTANCE,env.ORGANIZATION_ID);
+    const input=normalizeEvent(payload,env.EVOLUTION_INSTANCE!,env.ORGANIZATION_ID!);
     if(!input)return json({status:'ignored'});
     const name=JSON.stringify([env.ORGANIZATION_ID,env.EVOLUTION_INSTANCE,input.contact]);
-    return await namespace.getByName(name).fetch(new Request('https://conversation/process',{method:'POST',body:JSON.stringify(input)}));
+    return await namespace!.getByName(name).fetch(new Request('https://conversation/process',{method:'POST',body:JSON.stringify(input)}));
   }catch(e){return json({error:e instanceof AppError?e.code:'webhook_failed'},e instanceof AppError?e.status:503)}
 }
 

@@ -15,10 +15,10 @@ test('Evolution normalizes deterministic tenant-scoped IDs and filters loops/gro
 });
 test('webhook rejects forged requests before routing',async()=>{
  let calls=0;const ns={getByName:()=>({fetch:async()=>{calls++;return Response.json({ok:true})}})};
- const env={EVOLUTION_WEBHOOK_SECRET:'x'.repeat(32),EVOLUTION_INSTANCE:'demo',ORGANIZATION_ID:'org',EVOLUTION_API_URL:'https://evolution.test',EVOLUTION_API_KEY:'fake'};
+ const env={EVOLUTION_WEBHOOK_SECRET:'x'.repeat(29),EVOLUTION_INSTANCE:'demo',ORGANIZATION_ID:'org',EVOLUTION_API_URL:'https://evolution.test',EVOLUTION_API_KEY:'fake'};
  const request=(token:string)=>new Request('https://test/webhooks/evolution',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload())});
  assert.equal((await receiveWebhook(request('wrong'),env,ns)).status,401);assert.equal(calls,0);
- assert.equal((await receiveWebhook(request('x'.repeat(32)),env,ns)).status,200);assert.equal(calls,1);
+ assert.equal((await receiveWebhook(request('x'.repeat(29)),env,ns)).status,200);assert.equal(calls,1);
 });
 test('persisted duplicate never sends twice, including after handler recreation',async()=>{
  const f=fixture();assert.equal((await processInbound(input(),f.storage,f.repo,f.provider,f.send)).status,200);
@@ -39,4 +39,14 @@ test('sender uses trusted configured URL and requires Evolution message acknowle
  const transport:typeof fetch=async(url,init)=>{assert.equal(String(url),'https://evolution.test/message/sendText/demo');assert.deepEqual(JSON.parse(String(init?.body)),{number:'5551999999999',text:'olá'});return Response.json({key:{id:'confirmed'}})};
  assert.equal(await sendText(env,'5551999999999','olá',transport),'confirmed');
  await assert.rejects(()=>sendText(env,'5551999999999','olá',async()=>Response.json({})),/evolution_send_unconfirmed/);
+});
+
+test('configuration diagnostics require correct authentication and reveal names only',async()=>{
+ const env={EVOLUTION_WEBHOOK_SECRET:'test-secret'};
+ const request=(token:string)=>new Request('https://test/webhooks/evolution',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'});
+ assert.equal((await receiveWebhook(request('wrong'),env)).status,401);
+ const response=await receiveWebhook(request('test-secret'),env);
+ assert.equal(response.status,503);
+ const data=await response.json();assert.ok(data.missing.includes('WHATSAPP_CONVERSATIONS'));assert.ok(data.missing.includes('EVOLUTION_API_KEY'));
+ assert.equal(JSON.stringify(data).includes('test-secret'),false);
 });

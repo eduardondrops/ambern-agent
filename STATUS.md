@@ -61,3 +61,10 @@ Evolution/webhook, agenda, providers/serviços em tabelas próprias, tools de ag
 - Corrigido Content-Type JSON com charset UTF-8 no endpoint administrativo para clientes Windows PowerShell antigos.
 - Pendente: secrets EVOLUTION_API_KEY e EVOLUTION_WEBHOOK_SECRET no Worker, configurar URL/header na Evolution e teste WhatsApp real. Acesso à Evolution falhou nesta sessão; painel Cloudflare previamente bloqueado. Não foi ativado webhook remoto nem enviado WhatsApp.
 - M3 ainda incompleto: sem recuperação automática de falhas, retenção de marcadores, mídia ou teste real de entrega.
+
+## Correção de configuração do webhook — 29/09/2026
+
+- Usuário confirmou que o segredo de 29 caracteres foi escolhido intencionalmente. A validação local anterior exigia 32 e impedia o processamento antes da autenticação.
+- Removido mínimo de comprimento; segredo não vazio e comparação exata continuam obrigatórios. Valor real não versionado.
+- Diagnóstico de bindings/variáveis ausentes agora informa apenas nomes e somente após autenticação válida.
+- Teste de regressão cobre segredo de 29 caracteres, rejeição de token incorreto e proteção dos diagnósticos.
