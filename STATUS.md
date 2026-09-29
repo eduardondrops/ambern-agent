@@ -16,14 +16,21 @@
 - 15 testes automatizados locais passaram.
 - Lint, typecheck e build passaram.
 - Advisors de segurança do Supabase: nenhuma ocorrência.
-- OpenRouter real: classificação e resposta controlada testadas com sucesso. Persistência simulada nesse smoke.
-- Banco real: ciclo begin/finish/replay e isolamento testados via SQL. Não equivale ao E2E HTTP com REST.
+- E2E real HTTP → Supabase → OpenRouter validado em 29/09/2026, com dados fictícios e autorização do usuário.
+- POST retornou HTTP 200; run b995099b-82f0-4620-91c1-14a393649bae concluído.
+- Modelo utilizado: dots-studio/dots-3-note-preview:free, roteado por openrouter/free.
+- Banco confirmou exatamente 2 mensagens (user e assistant).
+- Replay retornou HTTP 200, mesmo run_id e replay=true, sem duplicação.
+- Mesmo request_id com conteúdo diferente retornou HTTP 409 request_conflict.
+- Chave de backend configurada apenas no ambiente privado; não versionada.
 
-## Próximo bloqueio concreto
+## Marco atual
 
-Configurar SUPABASE_SERVICE_ROLE_KEY (ou chave secreta de backend compatível) no ambiente local. O conector permite SQL mas só oferece obtenção de chaves públicas. Não reduzir RLS nem publicar RPC anônima para contornar isso.
+M1 validado: endpoint administrativo responde usando modelo real e persiste entrada, saída e execução. Isso não significa que todas as fases 0–3 ou o produto completo estejam concluídos.
 
-Depois: iniciar servidor com configuração real; chamar POST /api/agent/test; conferir mensagens e run no Supabase; repetir request_id para provar replay; registrar evidência e só então marcar M1 completo.
+## Próximo passo
+
+Evoluir estados e tools da clínica demonstrativa (M2), depois integrar Evolution/WhatsApp (M3). O canal real precisará de endpoint HTTPS acessível pela VPS, autenticação do webhook e uma instância de teste isolada.
 
 ## Ainda não implementado
 

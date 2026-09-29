@@ -6,7 +6,7 @@ Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínic
 
 Implementados: API local protegida, gateway OpenRouter/OpenAI, classificação de intenção com saída validada, respostas administrativas derivadas de dados cadastrados, pausa para humano, Supabase com RLS, RPCs transacionais, deduplicação e exclusão mútua por conversa.
 
-O milestone M1 ainda depende de um teste HTTP → Supabase → OpenRouter completo. O modelo real e o banco foram validados separadamente. Não há webhook WhatsApp, Google Calendar, painel ou deploy público nesta entrega.
+O milestone M1 foi validado via HTTP → Supabase → OpenRouter em 29/09/2026: resposta persistida, replay sem duplicação e conflito de request_id verificados. Não há webhook WhatsApp, Google Calendar, painel ou deploy público nesta entrega.
 
 ## Executar
 
