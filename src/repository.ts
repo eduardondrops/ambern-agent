@@ -1,7 +1,7 @@
 import {AppError} from './core.ts';
 import type {Input,Repository,Start} from './core.ts';
 export class SupabaseRepository implements Repository {
-  constructor(private config:{url:string;key:string;organization:string;agent:string},private transport:typeof fetch=fetch){}
+  constructor(private config:{url:string;key:string;organization:string;agent:string},private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
   async rpc(name:string,body:Record<string,unknown>):Promise<any>{
     let response:Response;
     try {response=await this.transport(this.config.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:this.config.key,Authorization:'Bearer '+this.config.key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('database_unreachable',503);}

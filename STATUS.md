@@ -43,3 +43,11 @@ Evolution/webhook, agenda, providers/serviços em tabelas próprias, tools de ag
 - Endpoint administrativo desativado por padrão no Worker e autenticado quando habilitado.
 - Painel Cloudflare bloqueou o navegador do agente na verificação contra bots; log original e resultado remoto do deploy ainda não confirmados.
 - Wrangler 4.143.0 dry-run passou: bundle 11.55 KiB (gzip 3.96 KiB), sem autenticação ou publicação remota.
+
+## Correção de transporte Cloudflare — 29/09/2026
+
+- Usuário confirmou deploy e health remoto; teste autenticado retornou database_unreachable.
+- Reproduzido em workerd: fetch armazenado e chamado como método da classe lança Illegal invocation antes da requisição externa.
+- Corrigidos adapters Supabase e LLM para chamar globalThis.fetch com receiver correto.
+- 20 testes, lint e typecheck passaram. Teste no runtime workerd confirmou ambos os adapters com HTTP 200 e duas chamadas externas simuladas; não é validação das credenciais remotas.
+- Validação ponta a ponta no Worker publicado permanece pendente após novo deploy.

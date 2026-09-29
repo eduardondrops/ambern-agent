@@ -1,7 +1,7 @@
 import {AppError} from './core.ts';
 import type {Provider, Message, Completion} from './core.ts';
 export class ChatProvider implements Provider {
-  constructor(private config: {provider:'openrouter'|'openai'; key:string; model:string}, private transport:typeof fetch=fetch) {}
+  constructor(private config: {provider:'openrouter'|'openai'; key:string; model:string}, private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)) {}
   async complete(messages:Message[]):Promise<Completion> {
     const url=this.config.provider==='openrouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
     let response:Response;
