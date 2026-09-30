@@ -56,13 +56,13 @@ export async function sendText(env:Vars,number:string,text:string,transport:type
 }
 
 export interface DeliveryStorage {get<T>(key:string):Promise<T|undefined>;put(key:string,value:unknown):Promise<void>}
-type Delivery={status:'processing'|'sending'|'sent'|'silent'|'failed'|'uncertain';run_id?:string;message_id?:string;error?:string};
+type Delivery={status:'processing'|'sending'|'sent'|'silent'|'failed'|'uncertain'|'notified';run_id?:string;message_id?:string;error?:string};
 // The caller serializes every message for this conversation. A persisted sending
 // marker intentionally prevents blind retries after a crash/ambiguous timeout.
 export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:Repository,provider:Provider,send:(number:string,text:string)=>Promise<string>):Promise<Response>{
   const key='delivery:'+input.request_id;
   const previous=await storage.get<Delivery>(key);
-  if(previous)return json({status:previous.status,duplicate:true,run_id:previous.run_id},['sent','silent'].includes(previous.status)?200:409);
+  if(previous)return json({status:previous.status,duplicate:true,run_id:previous.run_id},['sent','silent','notified'].includes(previous.status)?200:409);
   await storage.put(key,{status:'processing'});
   let sending=false;let run_id:string|undefined;
   try {
@@ -74,6 +74,21 @@ export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:
     return json({status:'sent',run_id});
   }catch(e){
     const error=e instanceof AppError?e.code:'processing_failed';
+    run_id??=e instanceof AppError?e.run_id:undefined;
+    const unavailable=['provider_rate_limited','provider_invalid_response','provider_unreachable','provider_failed','invalid_intent'];
+    if(!sending&&unavailable.includes(error)){
+      // Reserve notification before sending: duplicate webhooks cannot send it twice.
+      await storage.put(key,{status:'sending',run_id,error});
+      try {
+        const message_id=await send(input.number,'Não consegui processar esta mensagem agora. Os dados que você informou nela ainda não foram atualizados. Tente enviá-la novamente em alguns instantes.');
+        await storage.put(key,{status:'notified',run_id,message_id,error});
+        return json({status:'notified',run_id});
+      }catch{
+        await storage.put(key,{status:'uncertain',run_id,error});
+        return json({error:'notification_unconfirmed',status:'uncertain',run_id},503);
+      }
+    }
+
     await storage.put(key,{status:sending?'uncertain':'failed',run_id,error});
     return json({error,status:sending?'uncertain':'failed',run_id},503);
   }

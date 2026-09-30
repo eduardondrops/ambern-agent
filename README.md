@@ -1,4 +1,4 @@
-# Ambern Agent — v0.3.0
+# Ambern Agent — v0.3.1
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -133,3 +133,19 @@ Testes SQL: supabase/tests/memory.sql, com roles reais e rollback.
 
 Áudio continua no backlog; docs/INPUT_CHANNELS.md descreve a extensão por
 transcrição sem duplicar memória ou lógica do agente.
+
+## Coleta resiliente (v0.3.1)
+
+Com coleta em andamento, especialidades exatas do catálogo e preferências simples
+(ex.: “Prefiro sexta à tarde”, “Na verdade, prefiro segunda de manhã”) são
+processadas localmente. Consultas explícitas à memória também dispensam LLM.
+Frases ambíguas, negações ou múltiplas escolhas continuam pelo classificador.
+A precedência de pausa/handoff e a validação de evidência permanecem.
+
+Falhas do provedor (inclusive limite e saída inválida) geram um aviso de que a
+mensagem não atualizou os dados, solicitando novo envio depois. O run permanece
+failed no Supabase. O marcador de envio do aviso fica no Durable Object como
+notified, com run_id; o aviso não vira uma resposta bem-sucedida no histórico LLM.
+Duplicatas não reenviam o aviso. Timeout de envio mantém uncertain sem retry cego.
+Isso não recupera automaticamente mensagens que falharam antes da atualização.
+Falhas do banco ou da própria Evolution não têm garantia de aviso ao usuário.

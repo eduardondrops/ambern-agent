@@ -57,3 +57,17 @@ export function memorySummary(memory:Memory):string {
  const fields=[memory.name?'nome — '+memory.name:null,memory.specialty?'especialidade — '+memory.specialty:null,memory.preference?'preferência informada — “'+memory.preference+'”':null].filter(Boolean);
  return fields.length?'Tenho registrado nesta conversa: '+fields.join('; ')+'. Nenhuma consulta foi confirmada.':'Ainda não tenho nome, especialidade ou preferência registrados nesta conversa.';
 }
+
+// Narrow, whole-message rules for routine intake. Ambiguous prose still uses LLM.
+export function localDecision(message:string,memory:Memory,specialties:string[]):Decision|null {
+ const raw=message.trim().replace(/[.!?]+$/u,'').trim();
+ const text=normalized(raw);
+ if(/^(?:o que voce (?:tem registrado|lembra) sobre mim|qual (?:e )?(?:o )?meu nome|quais (?:sao )?(?:os )?meus dados)$/.test(text))return {intent:'memory'};
+ if(!memory.collecting)return null;
+ const specialty=specialties.find(s=>normalized(s)===text);
+ if(specialty)return {intent:'booking',fields:{specialty:{value:specialty,evidence:raw}}};
+ const preference=raw.replace(/^(?:(?:na verdade,?\s+)?prefiro\s+|melhor\s+|pode ser\s+)/iu,'');
+ const p=normalized(preference);
+ if(/^(?:(?:segunda|terca|quarta|quinta|sexta)(?:-feira)?|sabado|domingo|amanha|hoje)(?: (?:a|de|pela) (?:manha|tarde|noite))?$/.test(p)||/^(?:(?:a|de|pela) )?(?:manha|tarde|noite)$/.test(p))return {intent:'booking',fields:{preference:{value:preference,evidence:raw}}};
+ return null;
+}

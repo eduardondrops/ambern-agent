@@ -1,4 +1,4 @@
-# Status — v0.3.0 — 29/09/2026
+# Status — v0.3.1 — 30/09/2026
 
 ## Base funcional versionada
 
@@ -59,3 +59,14 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Primeiro teste real retornou provider_invalid_response e não alterou memória. Nova tentativa com openrouter/free (poolside/laguna-xs-2.1:free) concluiu run 468af239-b539-4f90-bdaf-f901a50d431a, guardando nome e especialidade fictícios e perguntando apenas preferência.
 - docs/INPUT_CHANNELS.md descreve transcrição futura como adapter para Input.message; não existe processamento de áudio nesta versão.
 - Continuação real com o mesmo modelo gratuito retornou provider_rate_limited. Memória anterior preservada; conversa completa com LLM real fica pendente da disponibilidade do provedor. Não trocado para modelo pago nem contornado o limite.
+
+## Correção após teste WhatsApp (v0.3.1)
+
+- Print do usuário e banco confirmaram nova entrega automática do webhook: nome/preferência inicial e consulta da memória completaram, mas os dois turnos intermediários falharam com provider_invalid_response, não rate limit.
+- Runs afetados: 277da18c-67a6-43fc-bac7-aa9ce74fb45f (especialidade) e 6a8f096d-9f70-4927-a0a2-e5ec05dbe533 (preferência). Nenhuma atualização parcial nesses turnos: memória corretamente preservada, experiência inadequada por ausência de aviso.
+- Criado caminho local limitado para escolhas exatas, preferências simples e consulta da memória, antes da chamada LLM e depois de pausa/handoff.
+- Falhas conhecidas de LLM agora enviam uma notificação, com deduplicação e marca uncertain quando confirmação externa é ambígua. Não há replay automático dos runs antigos.
+- 37 testes passaram, incluindo reprodução da sequência do print com provider indisponível e avisos sem duplicação.
+- Próximo marco funcional segue sendo catálogo estruturado de profissionais/serviços e regras; agenda e áudio permanecem pendentes.
+- Regressão com Supabase real e provider bloqueado no teste completou os três turnos, preservando nome, gravando especialidade e atualizando preferência; run final 8a79504c-613b-49d2-8cea-2bd8adadde04 retornou o resumo completo. Nenhum WhatsApp foi enviado nesse teste isolado.
+- Smoke Worker + Durable Object com upstreams simulados passou.

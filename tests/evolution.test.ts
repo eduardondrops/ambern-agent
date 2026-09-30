@@ -1,3 +1,4 @@
+import {AppError} from '../src/core.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeEvent,receiveWebhook,processInbound,sendText} from '../src/evolution.ts';
@@ -49,4 +50,22 @@ test('configuration diagnostics require correct authentication and reveal names 
  assert.equal(response.status,503);
  const data=await response.json();assert.ok(data.missing.includes('WHATSAPP_CONVERSATIONS'));assert.ok(data.missing.includes('EVOLUTION_API_KEY'));
  assert.equal(JSON.stringify(data).includes('test-secret'),false);
+});
+
+test('provider failure sends one notice and duplicates do not send again',async()=>{
+ for(const code of ['provider_invalid_response','provider_rate_limited']){
+  const f=fixture();let failed='';f.repo.fail=async(_run,error)=>{failed=error};
+  f.provider.complete=async()=>{throw new AppError(code,503)};
+  const send=async(number:string,text:string)=>{assert.equal(number,input().number);assert.match(text,/não foram atualizados/);return f.send()};
+  const response=await processInbound(input(),f.storage,f.repo,f.provider,send);
+  assert.equal(response.status,200);assert.equal((await response.json()).status,'notified');assert.equal(failed,code);
+  const duplicate=await processInbound(input(),f.storage,f.repo,f.provider,send);
+  assert.equal(duplicate.status,200);assert.equal(f.count(),1);
+ }
+});
+test('ambiguous notification delivery is not retried',async()=>{
+ const f=fixture();let attempts=0;f.provider.complete=async()=>{throw new AppError('provider_invalid_response',502)};
+ const send=async()=>{attempts++;throw Error('timeout')};
+ assert.equal((await processInbound(input(),f.storage,f.repo,f.provider,send)).status,503);
+ assert.equal((await processInbound(input(),f.storage,f.repo,f.provider,send)).status,409);assert.equal(attempts,1);
 });

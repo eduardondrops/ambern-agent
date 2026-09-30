@@ -12,3 +12,5 @@
 
 - 2026-09-29: memória estruturada na conversa existente, protegida por RLS; RPCs v2 aditivas para compatibilidade com rollback. Extração exige evidência da mensagem atual; preferência mantém texto original, sem resolver datas/horários.
 - 2026-09-29: por escolha do usuário, memória precede áudio. A futura transcrição será adapter para Input.message, mantendo request_id e contato originais; áudio permanece pendente.
+
+- 2026-09-30: decisões locais restritas para coleta inequívoca e leitura de memória reduzem dependência do modelo gratuito. Não fazer parsing heurístico de negações ou frases ambíguas. Avisos de indisponibilidade são eventos de transporte; run falho não é promovido a completed.

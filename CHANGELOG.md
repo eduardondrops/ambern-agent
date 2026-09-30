@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — 2026-09-30
+
+- Coleta simples e consulta da memória dispensam LLM, evitando falhas observadas no WhatsApp.
+- Aviso ao usuário quando o provedor falha, sem fingir atualização de dados.
+- Deduplicação de avisos e proteção contra reenvio após timeout ambíguo.
+- 37 testes, incluindo a sequência reportada pelo usuário.
+
+
 ## 0.3.0 — 2026-09-29
 
 - Memória persistente de nome, especialidade e preferência, com coleta dos campos faltantes.
