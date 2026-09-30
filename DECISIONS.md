@@ -14,3 +14,6 @@
 - 2026-09-29: por escolha do usuário, memória precede áudio. A futura transcrição será adapter para Input.message, mantendo request_id e contato originais; áudio permanece pendente.
 
 - 2026-09-30: decisões locais restritas para coleta inequívoca e leitura de memória reduzem dependência do modelo gratuito. Não fazer parsing heurístico de negações ou frases ambíguas. Avisos de indisponibilidade são eventos de transporte; run falho não é promovido a completed.
+
+- 2026-09-30: catálogo estruturado por organização; serviços vinculam uma especialidade e profissionais vinculam múltiplos serviços por tabela associativa. RPC v3 adiciona snapshot ao início da execução sem segunda chamada de banco nem substituição das RPCs anteriores.
+- 2026-09-30: expediente administrativo é separado de disponibilidade real. Demo usa nomes explicitamente fictícios e não informa preços. Consultas locais ao catálogo são regras limitadas a perguntas completas; demais variações usam classificação, com renderização sempre pelo servidor.

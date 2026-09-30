@@ -1,6 +1,6 @@
 // Channel-independent: a future audio adapter supplies a transcript as Input.message.
 export type Memory={name?:string;specialty?:string;preference?:string;collecting?:boolean};
-export const intents=['specialties','hours','booking','greeting','handoff','unknown','memory'] as const;
+export const intents=['specialties','doctors','services','policies','prices','hours','booking','greeting','handoff','unknown','memory'] as const;
 export type Intent=typeof intents[number];
 export type Decision={intent:Intent;fields?:Record<string,unknown>};
 const normalized=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();

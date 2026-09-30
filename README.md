@@ -1,4 +1,4 @@
-# Ambern Agent — v0.3.1
+# Ambern Agent — v0.4.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -49,7 +49,7 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 ## Limites conhecidos
 
 - O classificador gratuito pode retornar formato inválido ou rate limit; resposta inválida é rejeitada e registrada, sem conteúdo inventado ao usuário.
-- Respostas controladas são intencionais nesta fase. Conversação livre, memória estruturada avançada e ferramentas de agenda pertencem aos próximos marcos.
+- Respostas controladas são intencionais nesta fase. Conversação livre, resumo de memória e ferramentas de agenda pertencem aos próximos marcos.
 - Reconhecimento local de urgência é um conjunto inicial de palavras, não triagem clínica validada. Nenhuma operação clínica real está habilitada.
 - Histórico limita-se a 12 mensagens de execuções concluídas. Nome, especialidade e preferência ficam em memória estruturada; resumo livre ainda não existe.
 - Handoff pausa a conversa no banco; não notifica atendente externamente nem oferece painel ainda.
@@ -149,3 +149,31 @@ notified, com run_id; o aviso não vira uma resposta bem-sucedida no histórico 
 Duplicatas não reenviam o aviso. Timeout de envio mantém uncertain sem retry cego.
 Isso não recupera automaticamente mensagens que falharam antes da atualização.
 Falhas do banco ou da própria Evolution não têm garantia de aviso ao usuário.
+
+## Catálogo estruturado (v0.4.0)
+
+Tabelas `clinic_profiles`, `specialties`, `providers`, `services`,
+`provider_services` e `business_hours` pertencem à organização. RLS permite
+leitura apenas a membros; escrita e RPCs continuam exclusivas do backend.
+FKs compostas impedem vincular profissionais e serviços de organizações distintas.
+
+A RPC `agent_begin_v3` entrega o catálogo e a memória junto ao início do run.
+Perfis não configurados mantêm os fatos legados; um catálogo configurado vazio
+não recupera especialidades antigas. Itens inativos são excluídos das respostas.
+RPCs anteriores permanecem disponíveis para rollback do Worker.
+
+A seed inclui profissionais explicitamente fictícios, dois serviços de 30 minutos,
+expediente de segunda a sexta e políticas da demo. A carga só cria o catálogo
+quando não existe perfil da clínica; não sobrescreve configurações existentes.
+Preços e horários livres não estão cadastrados. Expediente não é disponibilidade.
+Um intervalo por dia da semana é suportado nesta versão; feriados, turnos partidos,
+agenda por profissional e buffers ficam para a integração de agenda.
+
+Perguntas exatas como “Quais médicos atendem?”, “Quais serviços vocês têm?”,
+“Qual o horário de funcionamento?” e “Quais as regras de agendamento?” usam
+respostas controladas sem LLM. Variações seguem pelo classificador. Respostas de
+catálogo listam os itens ativos; ainda não filtram por profissional/especialidade
+pedidos em linguagem natural. A consulta informativa preserva a memória de coleta.
+
+O catálogo é editado pelo backend/SQL nesta fase; painel de cadastro vem depois.
+Teste de isolamento: `supabase/tests/catalog.sql`, transacional com rollback.

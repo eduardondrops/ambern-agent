@@ -1,9 +1,9 @@
-# Status — v0.3.1 — 30/09/2026
+# Status — v0.4.0 — 30/09/2026
 
 ## Base funcional versionada
 
 - Worker público no Cloudflare; API administrativa autenticada e webhook Evolution.
-- Supabase multi-tenant: 7 tabelas, RLS, FKs compostas, RPCs transacionais e histórico.
+- Supabase multi-tenant: 13 tabelas, RLS, FKs compostas, RPCs transacionais e histórico.
 - OpenRouter classifica intenções; respostas administrativas usam fatos cadastrados.
 - WhatsApp de texto: autenticação, instância vinculada a tenant, filtro de grupos/fromMe, suporte a LID com remoteJidAlt.
 - Durable Object SQLite serializa cada conversa e persiste marcadores de envio/deduplicação.
@@ -33,7 +33,7 @@
 M1 validado. M3 tem entrada armazenada na Evolution e saída real validada por reprocessamento; falta fechar os testes automáticos de entrega, duplicatas e ordenação no canal real. M2 permanece parcial. Isso não é declaração de produto completo ou de prontidão comercial.
 
 - Sem transcrição de áudio, mídia, Google Calendar, agendamentos ou dashboard.
-- Memória estruturada de nome/especialidade/preferência implementada; sem resumo livre, cadastro de profissionais ou agenda. Histórico continua limitado a 12 mensagens.
+- Memória estruturada de nome/especialidade/preferência implementada; sem resumo livre ou agenda. Histórico continua limitado a 12 mensagens.
 - Sem retries automáticos de LLM nem reconciliação de envios incertos. Não reenviar cegamente uma entrega uncertain.
 - Estados failed/processing/sending interrompidos exigem inspeção manual.
 - Sem política de retenção dos marcadores de Durable Objects ou notificação externa de handoff.
@@ -70,3 +70,14 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Próximo marco funcional segue sendo catálogo estruturado de profissionais/serviços e regras; agenda e áudio permanecem pendentes.
 - Regressão com Supabase real e provider bloqueado no teste completou os três turnos, preservando nome, gravando especialidade e atualizando preferência; run final 8a79504c-613b-49d2-8cea-2bd8adadde04 retornou o resumo completo. Nenhum WhatsApp foi enviado nesse teste isolado.
 - Smoke Worker + Durable Object com upstreams simulados passou.
+
+## Catálogo estruturado (v0.4.0)
+
+- Migration 20260930141259 aplicada ao projeto. Seis tabelas com RLS, FKs por organização, validações de duração/expediente e catálogo ativo.
+- Seed fictícia instalada: Dermatologia e Clínica geral; Dra. Marina e Dr. Rafael explicitamente fictícios; consultas demonstrativas de 30 minutos.
+- RPC v3 preserva a memória e entrega catálogo; v1/v2 continuam disponíveis. Nenhum agendamento real foi criado.
+- 44 testes passaram; lint, typecheck, build, smoke Worker + Durable Object e Wrangler dry-run passaram.
+- Testes SQL com roles reais passaram: leitura apenas do próprio tenant, escrita cliente bloqueada, RPCs exclusivas de service_role, vínculos cruzados rejeitados, itens inativos excluídos. Advisor de segurança sem ocorrências.
+- Integração local com Supabase real respondeu a perguntas de catálogo com provider bloqueado; nenhum WhatsApp enviado nesse teste.
+- Publicação no Cloudflare ainda pendente de confirmação: health público observado em 0.3.0 apesar do commit de correções já estar em main. CLI local sem autenticação Cloudflare; não declarar essas mudanças ativas no WhatsApp até health 0.4.0 e teste do canal.
+- Próximo ciclo: validar catálogo no WhatsApp após deploy; depois evoluir estado de coleta e handoff operacional antes do Google Calendar. Áudio continua adiado.

@@ -1,3 +1,10 @@
+# v0.4.0 — Catálogo estruturado — 30/09/2026
+
+- Especialidades, profissionais, serviços/durações, expediente e políticas no Postgres, com RLS e vínculos por organização.
+- Snapshot de catálogo na RPC agent_begin_v3, mantendo memória e compatibilidade das RPCs anteriores.
+- Respostas controladas de profissionais, serviços, regras, preços ausentes e expediente. Perguntas simples dispensam LLM.
+- Seed fictícia e testes de isolamento, permissões, campos inválidos e itens inativos.
+
 # Changelog
 
 ## 0.3.1 — 2026-09-30
