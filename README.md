@@ -1,4 +1,4 @@
-# Ambern Agent
+# Ambern Agent — v0.2.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -6,7 +6,7 @@ Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínic
 
 Implementados: API local protegida, gateway OpenRouter/OpenAI, classificação de intenção com saída validada, respostas administrativas derivadas de dados cadastrados, pausa para humano, Supabase com RLS, RPCs transacionais, deduplicação e exclusão mútua por conversa.
 
-O milestone M1 foi validado via HTTP → Supabase → OpenRouter em 29/09/2026: resposta persistida, replay sem duplicação e conflito de request_id verificados. Não há webhook WhatsApp, Google Calendar, painel ou deploy público nesta entrega.
+M1 validado localmente e no Cloudflare. Webhook Evolution implantado e resposta real no WhatsApp confirmada pelo usuário em 29/09/2026. A versão 0.2.0 registra essa base funcional de texto. Google Calendar, áudio e painel ainda não estão implementados. Consulte STATUS.md para limites da validação.
 
 ## Executar
 
@@ -53,7 +53,7 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 - Reconhecimento local de urgência é um conjunto inicial de palavras, não triagem clínica validada. Nenhuma operação clínica real está habilitada.
 - Histórico limita-se a 12 mensagens de execuções concluídas. Resumo e extração de campos ainda não existem.
 - Handoff pausa a conversa no banco; não notifica atendente externamente nem oferece painel ainda.
-- Concorrência retorna HTTP 409: não há fila ainda. Lease de execução vence após 2 minutos e é recuperado na próxima mensagem.
+- A API administrativa retorna HTTP 409 em conflito. O canal WhatsApp serializa mensagens por conversa com Durable Objects; ainda não há recuperação automática de execuções interrompidas.
 - Rate limit é local ao processo e compartilhado por token: 30 chamadas/minuto.
 - Sem retries automáticos do LLM. Provider OpenAI implementado, mas não testado com conta real.
 - Health indica processo vivo, não disponibilidade das integrações.
@@ -73,7 +73,7 @@ Configuração em Workers Builds:
 
 Validação local: `npm run cf:check` empacota sem publicar. Em produção, `/health` funciona sem secrets. O endpoint `/api/agent/test` fica desativado por padrão. Para habilitá-lo, configurar `ENABLE_AGENT_TEST_ENDPOINT=true` e cadastrar como secrets de runtime `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`), `OPENROUTER_API_KEY` e `AGENT_TEST_TOKEN` (32+ caracteres). Não colocar esses valores em variáveis de build nem no repositório.
 
-O rate limit atual é por isolate, não global. O webhook Evolution ainda não foi implementado; não configurar a Evolution para uma rota inexistente. Deploy do Worker não equivale a WhatsApp funcional.
+O rate limit do endpoint administrativo é por isolate, não global. O webhook Evolution está implantado conforme configuração abaixo.
 
 ## Webhook Evolution (demo)
 
