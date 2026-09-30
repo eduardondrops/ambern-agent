@@ -78,6 +78,6 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - RPC v3 preserva a memória e entrega catálogo; v1/v2 continuam disponíveis. Nenhum agendamento real foi criado.
 - 44 testes passaram; lint, typecheck, build, smoke Worker + Durable Object e Wrangler dry-run passaram.
 - Testes SQL com roles reais passaram: leitura apenas do próprio tenant, escrita cliente bloqueada, RPCs exclusivas de service_role, vínculos cruzados rejeitados, itens inativos excluídos. Advisor de segurança sem ocorrências.
-- Integração local com Supabase real respondeu a perguntas de catálogo com provider bloqueado; nenhum WhatsApp enviado nesse teste.
-- Publicação no Cloudflare ainda pendente de confirmação: health público observado em 0.3.0 apesar do commit de correções já estar em main. CLI local sem autenticação Cloudflare; não declarar essas mudanças ativas no WhatsApp até health 0.4.0 e teste do canal.
+- Integração local com Supabase real respondeu a perguntas de catálogo com provider bloqueado; nenhum WhatsApp enviado nesse teste. Exemplos: run fbf099c6-4345-41d3-9e41-f42bc9ff6a28 (profissionais) e a335b620-e71b-4790-911e-032dfefcd1f4 (políticas).
+- Publicação das correções v0.3.1 confirmada pelo health público nesta sessão. Catálogo v0.4.0 versionado no commit affa55b; ainda não observado na URL pública após verificações. CLI local sem autenticação Cloudflare; confirmar deploy da main antes de declarar o catálogo ativo no WhatsApp.
 - Próximo ciclo: validar catálogo no WhatsApp após deploy; depois evoluir estado de coleta e handoff operacional antes do Google Calendar. Áudio continua adiado.
