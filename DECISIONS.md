@@ -9,3 +9,6 @@
 - OpenRouter free pode variar o modelo por chamada. Avaliação futura deve fixar modelo para comparações reprodutíveis.
 - TypeScript 5.9.3 escolhido para compatibilidade com typescript-eslint 8; não forçar peer dependencies incompatíveis.
 - 2026-09-29: Durable Object SQLite por tenant/instância/contato coordena o webhook no Cloudflare. Estado de envio persistido antes da chamada externa evita reenvio cego após timeout; casos ambíguos exigem reconciliação manual nesta demo. Supabase segue como histórico de conversas.
+
+- 2026-09-29: memória estruturada na conversa existente, protegida por RLS; RPCs v2 aditivas para compatibilidade com rollback. Extração exige evidência da mensagem atual; preferência mantém texto original, sem resolver datas/horários.
+- 2026-09-29: por escolha do usuário, memória precede áudio. A futura transcrição será adapter para Input.message, mantendo request_id e contato originais; áudio permanece pendente.

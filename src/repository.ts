@@ -1,3 +1,4 @@
+import type {Memory} from './memory.ts';
 import {AppError} from './core.ts';
 import type {Input,Repository,Start} from './core.ts';
 export class SupabaseRepository implements Repository {
@@ -12,7 +13,7 @@ export class SupabaseRepository implements Repository {
     }
     return response.status===204?null:response.json();
   }
-  begin(input:Input):Promise<Start>{return this.rpc('agent_begin',{p_org:this.config.organization,p_agent:this.config.agent,p_request:input.request_id,p_contact:input.contact,p_message:input.message});}
-  async finish(run:string,reply:string,state:string,model:string,usage:Record<string,unknown>){await this.rpc('agent_finish',{p_org:this.config.organization,p_run:run,p_reply:reply,p_state:state,p_model:model,p_usage:usage});}
+  begin(input:Input):Promise<Start>{return this.rpc('agent_begin_v2',{p_org:this.config.organization,p_agent:this.config.agent,p_request:input.request_id,p_contact:input.contact,p_message:input.message});}
+  async finish(run:string,reply:string,state:string,model:string,usage:Record<string,unknown>,memory:Memory={}){await this.rpc('agent_finish_v2',{p_org:this.config.organization,p_run:run,p_reply:reply,p_state:state,p_model:model,p_usage:usage,p_memory:memory});}
   async fail(run:string,code:string){await this.rpc('agent_fail',{p_org:this.config.organization,p_run:run,p_code:code});}
 }

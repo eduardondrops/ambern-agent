@@ -1,4 +1,4 @@
-# Status — v0.2.0 — 29/09/2026
+# Status — v0.3.0 — 29/09/2026
 
 ## Base funcional versionada
 
@@ -33,7 +33,7 @@
 M1 validado. M3 tem entrada armazenada na Evolution e saída real validada por reprocessamento; falta fechar os testes automáticos de entrega, duplicatas e ordenação no canal real. M2 permanece parcial. Isso não é declaração de produto completo ou de prontidão comercial.
 
 - Sem transcrição de áudio, mídia, Google Calendar, agendamentos ou dashboard.
-- Sem extração estruturada de nome/serviço/data e sem resumo de memória; histórico limitado a 12 mensagens.
+- Memória estruturada de nome/especialidade/preferência implementada; sem resumo livre, cadastro de profissionais ou agenda. Histórico continua limitado a 12 mensagens.
 - Sem retries automáticos de LLM nem reconciliação de envios incertos. Não reenviar cegamente uma entrega uncertain.
 - Estados failed/processing/sending interrompidos exigem inspeção manual.
 - Sem política de retenção dos marcadores de Durable Objects ou notificação externa de handoff.
@@ -42,8 +42,20 @@ M1 validado. M3 tem entrada armazenada na Evolution e saída real validada por r
 ## Próximo ciclo
 
 1. Fechar evidência de uma nova mensagem entregue automaticamente pela Evolution; validar duplicatas e sequência no canal real.
-2. M2: dados estruturados da clínica e memória de nome/serviço/preferência, com testes de isolamento e sem prometer agendamento.
+2. M2: ampliar cadastro da clínica/tools; memória de nome/especialidade/preferência já implementada.
 3. Áudio: escolher serviço de transcrição e limites antes de ativar; Base64 por si só não transcreve.
 4. M4: conectar Google Calendar após estado e tools estarem validados.
 
-ROADMAP.md mantém o escopo completo. A prioridade entre memória e áudio pode ser ajustada pelo usuário.
+ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio permanece no backlog com contrato de extensão documentado.
+
+## Upgrade de memória (v0.3.0)
+
+- Campos persistidos por conversa: name, specialty, preference e collecting. Evidência literal da mensagem atual é obrigatória para cada valor novo; especialidade deve existir no catálogo.
+- Coleta solicita apenas os campos faltantes; correções explícitas preservam os demais. Perguntas de memória retornam resumo controlado. Sem confirmação de consulta.
+- Migration aditiva 20260930023639 aplicada; RPCs v2 coexistem com v1 para rollback. Memória, resposta e conclusão da execução são atômicas.
+- 33 testes automatizados passaram, incluindo múltiplos campos, correção, memória entre turnos, evidência inválida, handoff e falha de provedor.
+- SQL com rollback e roles service_role/authenticated/anon verificou isolamento por organização e contato, bloqueio de escrita cliente/RPC, replay e rejeição de tenant errado. Advisors de segurança sem ocorrências.
+- Smoke workerd com RPCs v2 passou; Wrangler dry-run passou (22.86 KiB).
+- Primeiro teste real retornou provider_invalid_response e não alterou memória. Nova tentativa com openrouter/free (poolside/laguna-xs-2.1:free) concluiu run 468af239-b539-4f90-bdaf-f901a50d431a, guardando nome e especialidade fictícios e perguntando apenas preferência.
+- docs/INPUT_CHANNELS.md descreve transcrição futura como adapter para Input.message; não existe processamento de áudio nesta versão.
+- Continuação real com o mesmo modelo gratuito retornou provider_rate_limited. Memória anterior preservada; conversa completa com LLM real fica pendente da disponibilidade do provedor. Não trocado para modelo pago nem contornado o limite.

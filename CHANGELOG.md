@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-09-29
+
+- Memória persistente de nome, especialidade e preferência, com coleta dos campos faltantes.
+- Evidência literal por campo, correções e consulta do resumo, sem confirmar agendamentos.
+- RPCs v2 atômicas e isolamento reutilizando RLS de conversas; migration aditiva.
+- Contrato de entrada para futura transcrição de áudio documentado, sem habilitar mídia.
+
+
 ## 0.2.0 — 2026-09-29
 
 Base funcional de atendimento por texto com resposta real confirmada no WhatsApp.

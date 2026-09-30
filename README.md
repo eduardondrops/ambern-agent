@@ -1,4 +1,4 @@
-# Ambern Agent — v0.2.0
+# Ambern Agent — v0.3.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -51,7 +51,7 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 - O classificador gratuito pode retornar formato inválido ou rate limit; resposta inválida é rejeitada e registrada, sem conteúdo inventado ao usuário.
 - Respostas controladas são intencionais nesta fase. Conversação livre, memória estruturada avançada e ferramentas de agenda pertencem aos próximos marcos.
 - Reconhecimento local de urgência é um conjunto inicial de palavras, não triagem clínica validada. Nenhuma operação clínica real está habilitada.
-- Histórico limita-se a 12 mensagens de execuções concluídas. Resumo e extração de campos ainda não existem.
+- Histórico limita-se a 12 mensagens de execuções concluídas. Nome, especialidade e preferência ficam em memória estruturada; resumo livre ainda não existe.
 - Handoff pausa a conversa no banco; não notifica atendente externamente nem oferece painel ainda.
 - A API administrativa retorna HTTP 409 em conflito. O canal WhatsApp serializa mensagens por conversa com Durable Objects; ainda não há recuperação automática de execuções interrompidas.
 - Rate limit é local ao processo e compartilhado por token: 30 chamadas/minuto.
@@ -112,3 +112,24 @@ Não declarar M3 completo antes desse teste real.
 `node scripts/check-webhook-runtime.mjs` verifica Worker + Durable Object com
 serviços externos simulados usando dependências transitivas do Wrangler fixado
 no lockfile. Não usa credenciais nem envia mensagens reais.
+
+## Memória estruturada (v0.3.0)
+
+A conversa lembra nome, especialidade cadastrada e preferência de dia/período.
+Cada valor novo precisa de evidência literal na mensagem atual. Preferência é
+texto informado pelo usuário, sem conversão de “amanhã” em data nem reserva.
+O classificador pode falhar em extrair um campo; nesse caso não se inventa valor.
+
+Ao pedir consulta, o agente pergunta nome, especialidade ou preferência apenas
+quando faltarem. Correções explícitas substituem campos e mantêm os demais.
+“Qual é meu nome?” consulta o resumo. Uma pergunta sobre catálogo não registra
+automaticamente uma preferência de consulta. Handoff e falhas preservam memória.
+
+Memória é por organização + agente + contato/conversa, não global por telefone.
+Ela não é reconstruída retroativamente de conversas antigas. O banco registra
+memory_updated_at; texto relativo não representa disponibilidade atual.
+RPCs v2 persistem resposta e memória atomicamente; RPCs v1 ficam para rollback.
+Testes SQL: supabase/tests/memory.sql, com roles reais e rollback.
+
+Áudio continua no backlog; docs/INPUT_CHANNELS.md descreve a extensão por
+transcrição sem duplicar memória ou lógica do agente.
