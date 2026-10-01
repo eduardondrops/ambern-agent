@@ -20,3 +20,6 @@
 
 - 2026-09-30: VPS Evolution indisponível motivou um canal web no mesmo Worker. Playground usa o mesmo core, catálogo, memória e gateway; transporte WhatsApp permanece independente e pronto para reconexão.
 - 2026-09-30: playground interno usa o código administrativo existente para emitir cookie assinado de 8h. Chaves de serviço ficam no backend. Namespace de contato deriva da sessão assinada e de UUID da conversa; leitura restrita por organização/agente/contato. Auth por operador fica para o painel.
+
+- 2026-10-01: pedido simples de consulta também entra na gramática local, sem exigir coleta prévia. Correção de hora reutiliza apenas dia já evidenciado e reconhecido na memória, sem resolver datas nem consultar agenda. Casos ambíguos permanecem no classificador.
+- 2026-10-01: saída JSON solicitada ao OpenRouter; reasoning desabilitado quando suportado, teto de saída 1200 tokens. Truncamento passa a ter código próprio. A sondagem atual funcionou; não atribuir retrospectivamente truncamento às falhas antigas sem metadados.

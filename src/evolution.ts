@@ -75,7 +75,7 @@ export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:
   }catch(e){
     const error=e instanceof AppError?e.code:'processing_failed';
     run_id??=e instanceof AppError?e.run_id:undefined;
-    const unavailable=['provider_rate_limited','provider_invalid_response','provider_unreachable','provider_failed','invalid_intent'];
+    const unavailable=['provider_rate_limited','provider_invalid_response','provider_truncated_response','provider_unreachable','provider_failed','invalid_intent'];
     if(!sending&&unavailable.includes(error)){
       // Reserve notification before sending: duplicate webhooks cannot send it twice.
       await storage.put(key,{status:'sending',run_id,error});

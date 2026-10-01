@@ -1,3 +1,4 @@
+import {intakeDecision,specialtyAliases,correctedPreference} from './intake.ts';
 // Channel-independent: a future audio adapter supplies a transcript as Input.message.
 export type Memory={name?:string;specialty?:string;preference?:string;collecting?:boolean};
 export const intents=['specialties','doctors','services','policies','prices','hours','booking','greeting','handoff','unknown','memory'] as const;
@@ -31,7 +32,7 @@ export function mergeMemory(previous:Memory,decision:Decision,message:string,spe
   if(!text||text.length>limits[field]||/[\r\n\x00-\x1f]/.test(text))continue;
   if(field==='specialty'){
    const canonical=specialties.find(s=>normalized(s)===normalized(text));
-   const aliases:Record<string,string[]>={dermatologia:['dermatologista'], 'clinica geral':['clinico geral','clinica geral']};
+   const aliases=specialtyAliases;
    if(!canonical||![canonical,...(aliases[normalized(canonical)]??[])].some(s=>normalized(evidence).includes(normalized(s))))continue;
    // An informational question alone must not become an appointment preference.
    if(decision.intent!=='booking'&&!previous.collecting)continue;
@@ -40,7 +41,7 @@ export function mergeMemory(previous:Memory,decision:Decision,message:string,spe
    if(!evidence.includes(text))continue;
    if(field==='name'&&!/^[\p{L}][\p{L} .'’-]{1,79}$/u.test(text))continue;
    if(field==='preference'&&decision.intent!=='booking'&&!previous.collecting)continue;
-   next[field]=text;
+   next[field]=field==='preference'?correctedPreference(previous.preference,text):text;
   }
  }
  if(decision.intent==='booking')next.collecting=true;
@@ -63,11 +64,5 @@ export function localDecision(message:string,memory:Memory,specialties:string[])
  const raw=message.trim().replace(/[.!?]+$/u,'').trim();
  const text=normalized(raw);
  if(/^(?:o que voce (?:tem registrado|lembra) sobre mim|qual (?:e )?(?:o )?meu nome|quais (?:sao )?(?:os )?meus dados)$/.test(text))return {intent:'memory'};
- if(!memory.collecting)return null;
- const specialty=specialties.find(s=>normalized(s)===text);
- if(specialty)return {intent:'booking',fields:{specialty:{value:specialty,evidence:raw}}};
- const preference=raw.replace(/^(?:(?:na verdade,?\s+)?prefiro\s+|melhor\s+|pode ser\s+)/iu,'');
- const p=normalized(preference);
- if(/^(?:(?:segunda|terca|quarta|quinta|sexta)(?:-feira)?|sabado|domingo|amanha|hoje)(?: (?:a|de|pela) (?:manha|tarde|noite))?$/.test(p)||/^(?:(?:a|de|pela) )?(?:manha|tarde|noite)$/.test(p))return {intent:'booking',fields:{preference:{value:preference,evidence:raw}}};
- return null;
+ return intakeDecision(message,memory,specialties);
 }

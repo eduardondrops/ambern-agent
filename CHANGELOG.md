@@ -1,3 +1,10 @@
+# v0.5.1 — Coleta de consulta resiliente — 01/10/2026
+
+- Início de coleta com pedido simples de consulta, especialidade e dia/horário sem LLM.
+- Correção de horário preserva dia já registrado; coleta explícita de nome.
+- Gateway OpenRouter solicita JSON, aumenta limite de saída e distingue truncamento.
+- Regressão das frases reportadas no playground com modelo indisponível.
+
 # v0.5.0 — Playground web — 30/09/2026
 
 - Chat próprio em /playground, independente da Evolution, usando o mesmo núcleo.

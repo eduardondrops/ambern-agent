@@ -1,4 +1,4 @@
-# Status — v0.5.0 — 30/09/2026
+# Status — v0.5.1 — 30/09/2026
 
 ## Base funcional versionada
 
@@ -91,3 +91,11 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - 50 testes automatizados passaram. Smoke workerd do playground sem variáveis Evolution passou; regressão do Worker/DO WhatsApp e empacotamento Wrangler também passaram. Integração com Supabase real validou login, catálogo, histórico e replay sem duplicação (run c560925a-7719-4929-be58-8d320539da25), sem modelo nem envio WhatsApp.
 - Em 01/10/2026: v0.5.0 confirmada no health público e GET /playground retornou HTML 200. Código publicado em 3673d7c. Navegador interno retornou ERR_BLOCKED_BY_CLIENT; validação visual e interação no navegador do usuário ainda pendentes.
 - Limitações: acesso compartilhado de demonstração, histórico limitado às últimas 40 execuções da conversa atual, sem lista de conversas antigas, Auth por operador futuro. Logout remove cookie local; rotação do código revoga todas as sessões.
+
+## Correção do fluxo de consulta (v0.5.1)
+
+- Usuário reportou três falhas de consulta/horário; banco confirmou provider_invalid_response. Mensagens de catálogo concluíram localmente. Uma sondagem atual ao provedor funcionou, portanto subtipo das falhas passadas permanece indeterminado.
+- Gramática local inicia coleta, reconhece dermatológica e horários válidos. Correção “15h” mantém “amanhã” quando já registrado. Nome explicitamente informado também pode dispensar modelo.
+- 55 testes passaram, incluindo sequência reportada com provider indisponível, precedência de handoff, rejeição de negações/alternativas/horário inválido e contrato do gateway.
+- Regressão com Supabase real completou pedido, correção e nome sem LLM; run final c914d7cf-2ed3-4e11-b517-2b067f8195f0 persistiu Dermatologia e amanhã às 15h. Sondagem do gateway atualizado retornou JSON válido no modelo gratuito cohere/north-mini-code:free.
+- Publicação e nova validação pelo usuário pendentes neste registro. Mensagens antigas falhas não foram reprocessadas nem convertidas em sucesso.

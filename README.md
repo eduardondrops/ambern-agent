@@ -1,4 +1,4 @@
-# Ambern Agent — v0.5.0
+# Ambern Agent — v0.5.1
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -210,3 +210,19 @@ timeout. Dados ficam no banco, mesmo após sair. Use dados fictícios.
 
 `npm start` serve também o playground em loopback após build. Para testar no runtime
 Workers: `node scripts/check-playground-runtime.mjs` (upstreams simulados, sem secrets).
+
+## Coleta de consulta e correções (v0.5.1)
+
+Pedidos simples de marcar/agendar consulta agora iniciam a coleta sem LLM,
+incluindo a especialidade adjetivada “dermatológica” e dia com horário.
+Com coleta ativa, “15h” e “15:30” corrigem o horário; um dia já registrado em
+formato reconhecido é preservado. Não resolvemos “amanhã” em data de calendário.
+“Meu nome é ...” e “Me chamo ...” completam o nome localmente durante a coleta.
+Frases fora da gramática, negações, alternativas e texto clínico adicional continuam
+pelo classificador. Nenhuma disponibilidade/reserva é inferida.
+
+Gateway OpenRouter solicita JSON e reasoning desabilitado quando suportado,
+com orçamento máximo de 1200 tokens. Isso reduz causas evitáveis de saída inválida,
+mas não garante disponibilidade ou compatibilidade de todo modelo gratuito.
+Truncamento agora é distinguido como provider_truncated_response. Falhas antigas
+registradas como provider_invalid_response não permitem determinar o subtipo.
