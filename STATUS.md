@@ -88,6 +88,6 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Playground implementado no mesmo Worker com chat, memória, histórico da conversa atual e diagnóstico. Não depende da Evolution nem envia WhatsApp.
 - Cookie de sessão assinado com TTL de 8h; código administrativo não persiste no armazenamento JS. Validação de Origin para writes, payload bounded, rate limit por isolate e CSP.
 - Contato web composto no servidor a partir da sessão assinada; payload não escolhe tenant/agente/JID. Queries de histórico filtram organização, agente e contato.
-- 50 testes automatizados passaram. Smoke workerd do playground sem variáveis Evolution passou; regressão do Worker/DO WhatsApp e empacotamento Wrangler também passaram.
-- Publicação v0.5.0 e teste visual em produção pendentes neste registro; não declarar a interface disponível antes de observar a URL pública.
+- 50 testes automatizados passaram. Smoke workerd do playground sem variáveis Evolution passou; regressão do Worker/DO WhatsApp e empacotamento Wrangler também passaram. Integração com Supabase real validou login, catálogo, histórico e replay sem duplicação (run c560925a-7719-4929-be58-8d320539da25), sem modelo nem envio WhatsApp.
+- Em 01/10/2026: v0.5.0 confirmada no health público e GET /playground retornou HTML 200. Código publicado em 3673d7c. Navegador interno retornou ERR_BLOCKED_BY_CLIENT; validação visual e interação no navegador do usuário ainda pendentes.
 - Limitações: acesso compartilhado de demonstração, histórico limitado às últimas 40 execuções da conversa atual, sem lista de conversas antigas, Auth por operador futuro. Logout remove cookie local; rotação do código revoga todas as sessões.
