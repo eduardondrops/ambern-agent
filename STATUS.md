@@ -99,3 +99,12 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - 55 testes passaram, incluindo sequência reportada com provider indisponível, precedência de handoff, rejeição de negações/alternativas/horário inválido e contrato do gateway.
 - Regressão com Supabase real completou pedido, correção e nome sem LLM; run final c914d7cf-2ed3-4e11-b517-2b067f8195f0 persistiu Dermatologia e amanhã às 15h. Sondagem do gateway atualizado retornou JSON válido no modelo gratuito cohere/north-mini-code:free.
 - Publicação e nova validação pelo usuário pendentes neste registro. Mensagens antigas falhas não foram reprocessadas nem convertidas em sucesso.
+
+## Conexão Google Calendar (v0.6.0 — 01/10/2026)
+
+- Usuário autorizou Agenda Dr Elon Musk. Leitura de disponibilidade pelo conector ChatGPT funcionou; não autoriza automaticamente o Worker. Nenhum evento criado.
+- Implementados OAuth próprio, estado de uso único vinculado ao navegador, refresh no servidor e armazenamento privado por organização em Durable Object. Escopo somente calendar.freebusy.
+- Playground permite conectar a conta e consultar bloqueios por data. Seleção de calendário é configuração confiável; frontend não escolhe tenant ou agenda.
+- 61 testes passaram, lint/typecheck/build e smoke workerd do playground com upstreams simulados passaram; empacotamento Wrangler passou.
+- Faltam GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET e consentimento real no Google. Instruções em docs/GOOGLE_CALENDAR.md. OAuth real e consulta pelo Worker ainda não validados.
+- Esta versão não cria reservas e não consulta disponibilidade pelo chat. M4 permanece parcial: faltam regras clínicas, vínculo profissional/calendário, confirmação, concorrência, idempotência e reconciliação. Publicação em produção ainda precisa ser confirmada.

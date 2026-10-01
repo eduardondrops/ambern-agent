@@ -1,0 +1,84 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {GoogleCalendarConnection,calendarRoute,type CalendarStorage} from '../src/google-calendar.ts';
+class Storage implements CalendarStorage {
+ data=new Map<string,unknown>();
+ async get<T>(key:string){return structuredClone(this.data.get(key)) as T|undefined;}
+ async put<T>(key:string,value:T){this.data.set(key,structuredClone(value));}
+ async delete(key:string){return this.data.delete(key);}
+ async setAlarm(){}
+}
+const env={GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret-test',GOOGLE_REDIRECT_URI:'https://agent.test/api/calendar/callback',GOOGLE_CALENDAR_ID:'selected-calendar',ORGANIZATION_ID:'org-A'};
+const scope='https://www.googleapis.com/auth/calendar.freebusy';
+function fixture(){
+ const storage=new Storage(),calls:{url:string;body:string}[]=[];
+ const state={invalidGrant:false,denied:false};
+ const transport:typeof fetch=async(input,init)=>{
+  const url=String(input);calls.push({url,body:String(init?.body)});
+  if(url==='https://oauth2.googleapis.com/token')return state.invalidGrant?Response.json({error:'invalid_grant'},{status:400}):Response.json({access_token:'access-test',refresh_token:'refresh-test',expires_in:3600,scope});
+  assert.equal(url,'https://www.googleapis.com/calendar/v3/freeBusy');
+  const body=JSON.parse(String(init?.body));assert.deepEqual(body.items,[{id:env.GOOGLE_CALENDAR_ID}]);
+  return Response.json({calendars:{[env.GOOGLE_CALENDAR_ID]:state.denied?{errors:[{reason:'notFound'}]}:{busy:[]}}});
+ };
+ const connection=new GoogleCalendarConnection({storage},env,transport);
+ return {storage,calls,state,connection};
+}
+async function start(c:GoogleCalendarConnection){
+ const response=await c.fetch(new Request('https://internal/start'));
+ const {url}=await response.json();
+ assert.equal(new URL(url).origin,'https://accounts.google.com');
+ assert.equal(new URL(url).searchParams.get('access_type'),'offline');
+ const cookie=response.headers.get('set-cookie')!.split(';')[0]!;
+ return {state:new URL(url).searchParams.get('state')!,cookie};
+}
+async function authorize(c:GoogleCalendarConnection){
+ const {state,cookie}=await start(c);
+ const request=new Request('https://internal/callback?code=test&state='+state,{headers:{cookie}});
+ const r=await c.fetch(request);assert.equal(r.status,303);assert.equal(r.headers.get('location'),'https://agent.test/playground?calendar=connected');return request;
+}
+test('calendar status exposes missing names only and public routes require login',async()=>{
+ const c=new GoogleCalendarConnection({storage:new Storage()},{});
+ const status=await (await c.fetch(new Request('https://internal/status'))).json();
+ assert.equal(status.connected,false);assert.equal(status.booking_enabled,false);assert.ok(status.missing.includes('GOOGLE_CLIENT_ID'));
+ for(const path of ['status','busy','connect'])assert.equal((await calendarRoute(new Request('https://agent.test/api/calendar/'+path,{method:path==='connect'?'POST':'GET'}),env)).status,401);
+});
+test('OAuth state requires matching browser cookie, expires and cannot be replayed',async()=>{
+ const f=fixture(),s=await start(f.connection);
+ const bad=await f.connection.fetch(new Request('https://internal/callback?state='+s.state+'&code=test'));
+ assert.match(bad.headers.get('location')!,/calendar_invalid_state/);assert.equal(f.calls.length,0);
+ await f.storage.put('pending',{state:s.state,expires:Date.now()-1});
+ const expired=await f.connection.fetch(new Request('https://internal/callback?state='+s.state+'&code=test',{headers:{cookie:s.cookie}}));
+ assert.match(expired.headers.get('location')!,/calendar_invalid_state/);assert.equal(f.calls.length,0);
+ const request=await authorize(f.connection),count=f.calls.length;
+ const replay=await f.connection.fetch(request);assert.match(replay.headers.get('location')!,/calendar_invalid_state/);assert.equal(f.calls.length,count);
+});
+test('OAuth persists tokens privately and queries only configured calendar',async()=>{
+ const f=fixture();await authorize(f.connection);
+ const status=await (await f.connection.fetch(new Request('https://internal/status'))).text();
+ assert.equal(JSON.parse(status).connected,true);assert.ok(!status.includes('access-test'));assert.ok(!status.includes('refresh-test'));
+ const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
+ const busy=await f.connection.fetch(new Request('https://internal/busy?date='+date+'&calendar_id=other'));
+ assert.equal(busy.status,200);assert.deepEqual((await busy.json()).busy,[]);
+ f.state.denied=true;assert.equal((await f.connection.fetch(new Request('https://internal/busy?date='+date))).status,403);
+});
+test('expired credentials refresh; revoked grants clear authorization',async()=>{
+ const f=fixture();await authorize(f.connection);
+ const token=await f.storage.get<Record<string,unknown>>('tokens');await f.storage.put('tokens',{...token,expires:0});
+ const date=new Date(Date.now()+86400000).toISOString().slice(0,10),request=new Request('https://internal/busy?date='+date);
+ assert.equal((await f.connection.fetch(request)).status,200);assert.ok(f.calls.some(c=>c.body.includes('grant_type=refresh_token')));
+ await f.storage.put('tokens',{...token,expires:0});f.state.invalidGrant=true;
+ assert.equal((await f.connection.fetch(request)).status,503);assert.equal(await f.storage.get('tokens'),undefined);
+});
+test('authorization cannot migrate across organizations or calendar configuration',async()=>{
+ const f=fixture();await authorize(f.connection);
+ for(const changed of [{ORGANIZATION_ID:'other'},{GOOGLE_CALENDAR_ID:'other'}]){
+  const c=new GoogleCalendarConnection({storage:f.storage},{...env,...changed});
+  assert.equal((await (await c.fetch(new Request('https://internal/status'))).json()).connected,false);
+ }
+});
+test('invalid dates and invalid redirect configuration fail safely',async()=>{
+ const f=fixture();
+ for(const date of ['2026-02-30','not-a-date','2020-01-01'])assert.equal((await f.connection.fetch(new Request('https://internal/busy?date='+date))).status,400);
+ const c=new GoogleCalendarConnection({storage:f.storage},{...env,GOOGLE_REDIRECT_URI:'invalid'});
+ const response=await c.fetch(new Request('https://internal/callback'));assert.equal(response.status,500);assert.equal(response.headers.get('location'),null);
+});

@@ -23,3 +23,5 @@
 
 - 2026-10-01: pedido simples de consulta também entra na gramática local, sem exigir coleta prévia. Correção de hora reutiliza apenas dia já evidenciado e reconhecido na memória, sem resolver datas nem consultar agenda. Casos ambíguos permanecem no classificador.
 - 2026-10-01: saída JSON solicitada ao OpenRouter; reasoning desabilitado quando suportado, teto de saída 1200 tokens. Truncamento passa a ter código próprio. A sondagem atual funcionou; não atribuir retrospectivamente truncamento às falhas antigas sem metadados.
+
+- 2026-10-01: usuário escolheu Agenda Dr Elon Musk. OAuth próprio do Worker; conector ChatGPT não fornece credenciais de runtime. Tokens privados em Durable Object por organização, vinculados ao client ID e calendário configurados. Escopo inicial calendar.freebusy somente; escrita será autorizada na etapa de reservas. Um fluxo OAuth pendente por organização, com estado de uso único, cookie de navegador e expiração de 10 minutos.

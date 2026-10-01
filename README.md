@@ -1,4 +1,4 @@
-# Ambern Agent — v0.5.1
+# Ambern Agent — v0.6.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -226,3 +226,8 @@ com orçamento máximo de 1200 tokens. Isso reduz causas evitáveis de saída in
 mas não garante disponibilidade ou compatibilidade de todo modelo gratuito.
 Truncamento agora é distinguido como provider_truncated_response. Falhas antigas
 registradas como provider_invalid_response não permitem determinar o subtipo.
+
+## Google Calendar (v0.6.0)
+
+Conexão OAuth e consulta administrativa de bloqueios da Agenda Dr Elon Musk.
+Configuração: [docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md). Ainda sem criação de consultas ou consulta de disponibilidade pelo chat.

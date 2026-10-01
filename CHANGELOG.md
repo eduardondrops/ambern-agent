@@ -1,3 +1,9 @@
+# v0.6.0 — Conexão de agenda — 01/10/2026
+
+- OAuth Google Calendar por organização, estado de autorização de uso único e renovação de tokens no servidor.
+- Painel de conexão e consulta de horários ocupados por data; agenda Dr Elon Musk selecionada.
+- Sem criação de eventos ou promessa de disponibilidade clínica. Credenciais OAuth e consentimento pendentes.
+
 # v0.5.1 — Coleta de consulta resiliente — 01/10/2026
 
 - Início de coleta com pedido simples de consulta, especialidade e dia/horário sem LLM.

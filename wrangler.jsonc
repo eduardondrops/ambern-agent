@@ -1,0 +1,48 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ambern-agent",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-09-29",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "keep_vars": true,
+  "vars": {
+    "LLM_PROVIDER": "openrouter",
+    "OPENROUTER_MODEL": "openrouter/free",
+    "SUPABASE_URL": "https://idndhjhqfnwdavqzpxjx.supabase.co",
+    "ORGANIZATION_ID": "b1edfd92-44dc-41e2-a3d7-5b435856714b",
+    "AGENT_ID": "668eb6cb-20d5-420c-9666-cfe3d3b49263",
+    "EVOLUTION_INSTANCE": "ambern-agent",
+    "EVOLUTION_API_URL": "https://evo.worbita.site",
+    "GOOGLE_CALENDAR_ID": "e241645895eb996defa335bb8986c4ef0fbe83b252acb45bc9b91295c568febc@group.calendar.google.com",
+    "GOOGLE_CALENDAR_NAME": "Agenda Dr Elon Musk",
+    "GOOGLE_REDIRECT_URI": "https://ambern-agent.eduardonunesdrops.workers.dev/api/calendar/callback"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WHATSAPP_CONVERSATIONS",
+        "class_name": "WhatsAppConversation"
+      },
+      {
+        "name": "GOOGLE_CALENDAR_CONNECTIONS",
+        "class_name": "GoogleCalendarConnection"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-whatsapp",
+      "new_sqlite_classes": [
+        "WhatsAppConversation"
+      ]
+    },
+    {
+      "tag": "v2-google-calendar",
+      "new_sqlite_classes": [
+        "GoogleCalendarConnection"
+      ]
+    }
+  ]
+}
