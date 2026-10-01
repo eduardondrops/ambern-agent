@@ -4,6 +4,7 @@ import type {Memory} from './memory.ts';
 import {AppError} from './core.ts';
 import type {Input,Repository,Start} from './core.ts';
 export class SupabaseRepository implements Repository {
+  booking?:Repository['booking'];
   constructor(private config:{url:string;key:string;organization:string;agent:string},private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
   async rpc(name:string,body:Record<string,unknown>):Promise<any>{
     let response:Response;

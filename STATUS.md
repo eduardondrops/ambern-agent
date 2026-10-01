@@ -1,4 +1,4 @@
-# Status — v0.5.1 — 30/09/2026
+# Status — v0.7.0 — 01/10/2026
 
 ## Base funcional versionada
 
@@ -120,3 +120,14 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Health confirmou v0.6.1 publicada. Usuário retornou ao playground, mas recebeu erro genérico; causa real ainda não observada.
 - Mensagens específicas para todos os erros da agenda, distinção de API desativada e permissão recusada. Último erro sanitizado de callback disponível no status autenticado e removido após conexão bem-sucedida.
 - Teste cobre resposta Google de API desativada, ausência de dados privados no diagnóstico e limpeza após sucesso. Não atribuir a falha real à API desativada sem observar esse código.
+
+## Agenda conversacional de demonstração (v0.7.0)
+
+- Usuário confirmou autorização e leitura Google após ativar a Calendar API no projeto OAuth. A autorização anterior é de leitura; v0.7.0 exige reconexão com calendar.events para escrita.
+- Implementados criar consulta, alterar apenas motivo e remarcar apenas data/hora, com proposta de 10 minutos e confirmação explícita. Mesmo ID de evento nas três operações.
+- Agenda demo DR ELON MUSK: Dermatologia, Retorno de cirurgia e Clínica geral, 30 minutos, seg–sex 08–18, São Paulo. Uma consulta por conversa. Regras versionadas, não inferidas pelo LLM.
+- Estado/proposta/journal duráveis por organização/agente/calendário/contato. IDs determinísticos, serialização por organização, rechecagem de bloqueios, patches com ETag e reconciliação por marcador após resposta incerta. Sem retry cego de escrita.
+- 73 testes, lint, typecheck e build passaram. Smoke workerd percorreu login, OAuth e as três alterações mantendo um evento. Duas conversas confirmando simultaneamente a mesma vaga: uma confirmação e um conflito, sem segundo evento nessa vaga. Google e banco simulados nesse smoke. Empacotamento Wrangler passou.
+- Integração com Supabase real e Google simulado completou 7 mensagens, 3 mutações sobre 1 evento, memória final Retorno de cirurgia; run final e5d2d943-5f9c-4154-aa24-95f49b8a4a96. Nenhum evento Google real ou WhatsApp enviado.
+- Sem alterações no schema/RLS: histórico e memória nas RPCs existentes; consultas e journal no DO. Não há espelho de appointments no Postgres ou transação distribuída. Sem cancelamento, feriados/buffers ou múltiplos profissionais. Conflitos com gravações externas simultâneas não têm garantia atômica pela API Google.
+- Falta novo consentimento de edição e teste real pelo usuário; M4 continua parcial. Roteiro e limites em docs/BOOKING.md. Publicação em produção ainda precisa ser confirmada.

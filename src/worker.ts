@@ -1,3 +1,4 @@
+import {AppError} from './core.ts';
 import {calendarRoute} from './google-calendar.ts';
 import type {CalendarNamespace} from './google-calendar.ts';
 export {GoogleCalendarConnection} from './google-calendar.ts';
@@ -22,7 +23,7 @@ export function configuredServices(env: Env) {
   };
   const provider = required('LLM_PROVIDER');
   if (provider !== 'openrouter' && provider !== 'openai') throw new Error('Invalid provider');
-  return {repo: new SupabaseRepository({
+  const services={repo: new SupabaseRepository({
       url: required('SUPABASE_URL'),
       key: env.SUPABASE_SECRET_KEY || required('SUPABASE_SERVICE_ROLE_KEY'),
       organization: required('ORGANIZATION_ID'),
@@ -33,7 +34,13 @@ export function configuredServices(env: Env) {
       key: required(provider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'OPENAI_API_KEY'),
       model: required(provider === 'openrouter' ? 'OPENROUTER_MODEL' : 'OPENAI_MODEL'),
     }),
-  }; 
+  };
+  const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
+  if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory)=>{
+   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input,memory})}));
+   const data=await r.json() as any;if(!r.ok)throw new AppError(data.error??'calendar_failed',r.status);return data;
+  };
+  return services;
 }
 
 export function configuredHandler(env:Env):Handler {
@@ -59,7 +66,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.6.2'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.7.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {

@@ -9,7 +9,7 @@ class Storage implements CalendarStorage {
  async setAlarm(){}
 }
 const env={GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret-test',GOOGLE_REDIRECT_URI:'https://agent.test/api/calendar/callback',GOOGLE_CALENDAR_ID:'selected-calendar',ORGANIZATION_ID:'org-A'};
-const scope='https://www.googleapis.com/auth/calendar.freebusy';
+const scope='https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/calendar.events';
 function fixture(){
  const storage=new Storage(),calls:{url:string;body:string}[]=[];
  const state={invalidGrant:false,denied:false,apiDisabled:false};
@@ -92,4 +92,12 @@ test('disabled Calendar API has actionable sanitized callback diagnostic',async(
  assert.equal(JSON.parse(status).last_error,'calendar_api_disabled');assert.equal(JSON.parse(status).connected,false);assert.ok(!status.includes('private upstream detail'));
  f.state.apiDisabled=false;await authorize(f.connection);
  assert.equal((await (await f.connection.fetch(new Request('https://internal/status'))).json()).last_error,null);
+});
+
+test('old read-only grants cannot write and internal chat route is not public',async()=>{
+ const f=fixture();await authorize(f.connection);const t=await f.storage.get<Record<string,unknown>>('tokens');await f.storage.put('tokens',{...t,scopes:['https://www.googleapis.com/auth/calendar.freebusy']});
+ const status=await (await f.connection.fetch(new Request('https://internal/status'))).json();assert.equal(status.connected,true);assert.equal(status.booking_enabled,false);
+ const result=await f.connection.fetch(new Request('https://internal/chat',{method:'POST',body:JSON.stringify({input:{request_id:'12345678-1234-4123-8123-123456789012',contact:'test',message:'Agendar consulta'},memory:{}})}));
+ assert.equal((await result.json()).error,'calendar_write_scope_required');
+ assert.equal((await calendarRoute(new Request('https://agent.test/api/calendar/chat',{method:'POST'}),env)).status,404);
 });

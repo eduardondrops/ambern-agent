@@ -1,3 +1,10 @@
+# v0.7.0 — Agendamento conversacional de demonstração
+
+- Criar, alterar motivo e remarcar o mesmo evento com confirmação explícita.
+- Consulta de horários, validação de expediente e fuso, proposta expira em 10 minutos.
+- Journal durável, reconciliação de resultado incerto, controle por ETag e isolamento por contato.
+- Novo consentimento Google para edição de eventos.
+
 # v0.6.2 — Diagnóstico de autorização Google
 
 - Exibe erros específicos da agenda em vez de instruções incorretas sobre histórico.

@@ -1,6 +1,7 @@
 import {readCatalog,catalogDecision,catalogReply} from './catalog.ts';
 import {readMemory,parseDecision,mergeMemory,collectionReply,memorySummary,localDecision} from './memory.ts';
 import type {Memory} from './memory.ts';
+import type {BookingReply} from './booking.ts';
 export class AppError extends Error {
   constructor(public code: string, public status = 500, public run_id?:string) { super(code); }
 }
@@ -9,6 +10,7 @@ export type Completion = { text: string; model: string; usage: Record<string, un
 export interface Provider { complete(messages: Message[]): Promise<Completion> }
 export type Start = { status: string; run_id: string; reply?: string; ai_enabled?: boolean; facts?: unknown; history?: Message[]; memory?: Memory; catalog?: unknown };
 export interface Repository {
+  booking?(input:Input,memory:Memory):Promise<BookingReply|null>;
   begin(input: Input): Promise<Start>;
   finish(run: string, reply: string, state: string, model: string, usage: Record<string, unknown>, memory?: Memory): Promise<void>;
   fail(run: string, code: string): Promise<void>;
@@ -39,6 +41,8 @@ export async function respond(input: Input, repo: Repository, provider: Provider
       await repo.finish(start.run_id,reply,'handoff','policy',{},memory);
       return {run_id:start.run_id,reply,state:'handoff'};
     }
+    const booking=await repo.booking?.(input,memory);
+    if(booking){await repo.finish(start.run_id,booking.reply,'active','calendar-tools-v1',{},booking.memory??memory);return {run_id:start.run_id,reply:booking.reply,state:'active'};}
     const facts=(start.facts??{}) as Record<string,unknown>;
     const clinic=readCatalog(start.catalog);
     if(start.catalog!=null&&!clinic)throw new AppError('invalid_catalog',503);
@@ -57,11 +61,12 @@ export async function respond(input: Input, repo: Repository, provider: Provider
     const intent=parsed.intent;
     const updated=intent==='handoff'?memory:mergeMemory(memory,parsed,input.message,catalog);
     const state=intent==='handoff'?'handoff':'active';
-    const fromCatalog=clinic?catalogReply(intent,clinic):null;
+    const catalogText=clinic?catalogReply(intent,clinic):null;
+    const fromCatalog=repo.booking?catalogText?.replace(' A agenda ainda não está conectada.','')??null:catalogText;
     const reply=fromCatalog??(intent==='memory' ? memorySummary(updated)
       :intent==='specialties'&&specialties ? 'Nesta clínica de demonstração, temos: '+specialties+'. A agenda ainda não está conectada.'
       :intent==='hours'&&typeof facts.hours==='string' ? 'O expediente cadastrado é: '+facts.hours+'.'
-      :intent==='booking' ? collectionReply(updated,catalog)
+      :intent==='booking' ? repo.booking?'Posso preparar uma consulta de demonstração. Envie, por exemplo: “Agendar consulta de Dermatologia para amanhã às 15h”. Para uma consulta já criada nesta conversa, use “alterar o motivo para retorno de cirurgia”, “remarcar para 2026-10-05 às 16h” ou “minha consulta”. Nenhuma alteração foi feita por esta mensagem.':collectionReply(updated,catalog)
       :intent==='greeting' ? 'Olá'+(updated.name?', '+updated.name:'')+'! Sou a assistente da '+(clinic?clinic.name+(clinic.demo?' (demonstração)':''):'Clínica Aurora fictícia')+'. Posso informar especialidades, profissionais, serviços e expediente.'
       :intent==='handoff' ? 'Vou sinalizar sua conversa para atendimento humano. A automação ficará pausada.'
       : 'Não tenho essa informação cadastrada. Você pode solicitar atendimento humano.');

@@ -1,4 +1,4 @@
-# Ambern Agent — v0.6.0
+# Ambern Agent — v0.7.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -6,7 +6,7 @@ Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínic
 
 Implementados: API local protegida, gateway OpenRouter/OpenAI, classificação de intenção com saída validada, respostas administrativas derivadas de dados cadastrados, pausa para humano, Supabase com RLS, RPCs transacionais, deduplicação e exclusão mútua por conversa.
 
-M1 validado localmente e no Cloudflare. Webhook Evolution implantado e resposta real no WhatsApp confirmada pelo usuário em 29/09/2026. A versão 0.2.0 registra essa base funcional de texto. Google Calendar, áudio e painel ainda não estão implementados. Consulte STATUS.md para limites da validação.
+M1 validado localmente e no Cloudflare. Webhook Evolution implantado e resposta real no WhatsApp confirmada pelo usuário em 29/09/2026. A versão 0.2.0 registra essa base funcional de texto. Playground e Google Calendar foram adicionados em versões posteriores; áudio e painel operacional permanecem pendentes. Consulte STATUS.md para o estado atual e os limites da validação.
 
 ## Executar
 
@@ -231,3 +231,7 @@ registradas como provider_invalid_response não permitem determinar o subtipo.
 
 Conexão OAuth e consulta administrativa de bloqueios da Agenda Dr Elon Musk.
 Configuração: [docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md). Ainda sem criação de consultas ou consulta de disponibilidade pelo chat.
+
+## Agenda conversacional v0.7.0
+
+Criação, alteração de motivo e remarcação na mesma conversa, com confirmação e evento estável. Consulte [docs/BOOKING.md](docs/BOOKING.md) para autorização, roteiro e limites. Google Calendar e o Durable Object guardam o estado da consulta; Supabase guarda histórico e memória conversacional.
