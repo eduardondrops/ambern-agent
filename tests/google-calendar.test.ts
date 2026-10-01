@@ -12,11 +12,12 @@ const env={GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret-test',GOOGLE_R
 const scope='https://www.googleapis.com/auth/calendar.freebusy';
 function fixture(){
  const storage=new Storage(),calls:{url:string;body:string}[]=[];
- const state={invalidGrant:false,denied:false};
+ const state={invalidGrant:false,denied:false,apiDisabled:false};
  const transport:typeof fetch=async(input,init)=>{
   const url=String(input);calls.push({url,body:String(init?.body)});
   if(url==='https://oauth2.googleapis.com/token')return state.invalidGrant?Response.json({error:'invalid_grant'},{status:400}):Response.json({access_token:'access-test',refresh_token:'refresh-test',expires_in:3600,scope});
   assert.equal(url,'https://www.googleapis.com/calendar/v3/freeBusy');
+  if(state.apiDisabled)return Response.json({error:{errors:[{reason:'accessNotConfigured'}],message:'private upstream detail'}},{status:403});
   const body=JSON.parse(String(init?.body));assert.deepEqual(body.items,[{id:env.GOOGLE_CALENDAR_ID}]);
   return Response.json({calendars:{[env.GOOGLE_CALENDAR_ID]:state.denied?{errors:[{reason:'notFound'}]}:{busy:[]}}});
  };
@@ -81,4 +82,14 @@ test('invalid dates and invalid redirect configuration fail safely',async()=>{
  for(const date of ['2026-02-30','not-a-date','2020-01-01'])assert.equal((await f.connection.fetch(new Request('https://internal/busy?date='+date))).status,400);
  const c=new GoogleCalendarConnection({storage:f.storage},{...env,GOOGLE_REDIRECT_URI:'invalid'});
  const response=await c.fetch(new Request('https://internal/callback'));assert.equal(response.status,500);assert.equal(response.headers.get('location'),null);
+});
+
+test('disabled Calendar API has actionable sanitized callback diagnostic',async()=>{
+ const f=fixture();f.state.apiDisabled=true;const {state,cookie}=await start(f.connection);
+ const response=await f.connection.fetch(new Request('https://internal/callback?code=test&state='+state,{headers:{cookie}}));
+ assert.match(response.headers.get('location')!,/calendar_api_disabled/);
+ const status=await (await f.connection.fetch(new Request('https://internal/status'))).text();
+ assert.equal(JSON.parse(status).last_error,'calendar_api_disabled');assert.equal(JSON.parse(status).connected,false);assert.ok(!status.includes('private upstream detail'));
+ f.state.apiDisabled=false;await authorize(f.connection);
+ assert.equal((await (await f.connection.fetch(new Request('https://internal/status'))).json()).last_error,null);
 });

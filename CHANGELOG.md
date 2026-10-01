@@ -1,3 +1,8 @@
+# v0.6.2 — Diagnóstico de autorização Google
+
+- Exibe erros específicos da agenda em vez de instruções incorretas sobre histórico.
+- Distingue Calendar API desativada de permissão recusada; conserva último erro sanitizado para diagnóstico autenticado.
+
 # v0.6.1 — Correção do retorno Google — 01/10/2026
 
 - Preserva redirecionamento OAuth do Durable Object até o navegador, corrigindo not_found no callback.

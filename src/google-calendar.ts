@@ -40,7 +40,12 @@ export class GoogleCalendarConnection {
  private async busy(access:string,min:string,max:string){
   let r:Response;
   try{r=await this.transport('https://www.googleapis.com/calendar/v3/freeBusy',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({timeMin:min,timeMax:max,timeZone:'America/Sao_Paulo',items:[{id:this.env.GOOGLE_CALENDAR_ID}]}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('calendar_unreachable',503);}
-  if(!r.ok)throw new AppError(r.status===401?'calendar_reconnect_required':'calendar_query_failed',503);
+  if(!r.ok){
+   const failure=await r.json().catch(()=>({})) as any;
+   const reasons=[...(failure?.error?.errors??[]).map((e:any)=>e.reason),...(failure?.error?.details??[]).map((e:any)=>e.reason)];
+   const code=reasons.some((reason:string)=>['accessNotConfigured','SERVICE_DISABLED'].includes(reason))?'calendar_api_disabled':r.status===401?'calendar_reconnect_required':r.status===403?'calendar_permission_denied':'calendar_query_failed';
+   throw new AppError(code,503);
+  }
   const d=await r.json() as any,entry=d?.calendars?.[this.env.GOOGLE_CALENDAR_ID!];
   if(!entry||entry.errors?.length||!Array.isArray(entry.busy))throw new AppError('calendar_access_denied',403);
   if(entry.busy.some((b:any)=>!Number.isFinite(Date.parse(b.start))||!Number.isFinite(Date.parse(b.end))||Date.parse(b.start)>=Date.parse(b.end)))throw new AppError('calendar_invalid_response',502);
@@ -53,7 +58,7 @@ export class GoogleCalendarConnection {
    const missing=required.filter(k=>!this.env[k]);
    if(action==='/status'){
     let connected=false;try{await this.stored();connected=true;}catch{}
-    return json({configured:missing.length===0,connected:missing.length===0&&connected,calendar_name:this.env.GOOGLE_CALENDAR_NAME??'Agenda de testes',missing,booking_enabled:false});
+    return json({configured:missing.length===0,connected:missing.length===0&&connected,calendar_name:this.env.GOOGLE_CALENDAR_NAME??'Agenda de testes',missing,last_error:await this.ctx.storage.get<string>('last_error')??null,booking_enabled:false});
    }
    if(missing.length)return json({error:'calendar_not_configured',missing},503);
    const redirect=new URL(this.env.GOOGLE_REDIRECT_URI!);
@@ -80,6 +85,7 @@ export class GoogleCalendarConnection {
     if(scopes.some(s=>!granted.includes(s)))throw new AppError('calendar_scope_missing',403);
     const now=Date.now();await this.busy(d.access_token as string,new Date(now).toISOString(),new Date(now+60000).toISOString());
     await this.ctx.storage.put<StoredToken>('tokens',{refresh:d.refresh_token,access:d.access_token as string,expires:now+Number(d.expires_in)*1000,calendar:this.env.GOOGLE_CALENDAR_ID!,client:this.env.GOOGLE_CLIENT_ID!,organization:this.env.ORGANIZATION_ID!});
+    await this.ctx.storage.delete('last_error');
     return new Response(null,{status:303,headers:{Location:redirect.origin+'/playground?calendar=connected','Set-Cookie':cookie('',0),'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
    }
    if(action==='/busy'){
@@ -93,6 +99,7 @@ export class GoogleCalendarConnection {
    return json({error:'not_found'},404);
   }catch(e){
    const code=e instanceof AppError?e.code:'calendar_failed';
+   if(action==='/callback'&&code!=='calendar_invalid_state')await this.ctx.storage.put('last_error',code);
    if(action==='/callback'&&callbackOrigin)return new Response(null,{status:303,headers:{Location:callbackOrigin+'/playground?calendar_error='+encodeURIComponent(code),'Set-Cookie':cookie('',0),'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
    return json({error:code},e instanceof AppError?e.status:500);
   }

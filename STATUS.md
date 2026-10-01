@@ -114,3 +114,9 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Usuário publicou v0.6.0 e cadastrou credenciais. Health público confirmou a versão; callback retornava 404 not_found.
 - Falha reproduzida no workerd: subrequest ao Durable Object seguia o redirect de callback dentro do objeto, onde /playground não existe. Usar redirect manual preserva Location e Set-Cookie até o navegador.
 - Smoke ampliado cobre callback inválido, início autenticado, troca simulada de código, redirect de sucesso com cookie removido e conexão persistida. OAuth real depende de nova tentativa do usuário; não declarar agenda conectada com base nos mocks.
+
+## Diagnóstico Google Calendar (v0.6.2)
+
+- Health confirmou v0.6.1 publicada. Usuário retornou ao playground, mas recebeu erro genérico; causa real ainda não observada.
+- Mensagens específicas para todos os erros da agenda, distinção de API desativada e permissão recusada. Último erro sanitizado de callback disponível no status autenticado e removido após conexão bem-sucedida.
+- Teste cobre resposta Google de API desativada, ausência de dados privados no diagnóstico e limpeza após sucesso. Não atribuir a falha real à API desativada sem observar esse código.
