@@ -108,3 +108,9 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - 61 testes passaram, lint/typecheck/build e smoke workerd do playground com upstreams simulados passaram; empacotamento Wrangler passou.
 - Faltam GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET e consentimento real no Google. Instruções em docs/GOOGLE_CALENDAR.md. OAuth real e consulta pelo Worker ainda não validados.
 - Esta versão não cria reservas e não consulta disponibilidade pelo chat. M4 permanece parcial: faltam regras clínicas, vínculo profissional/calendário, confirmação, concorrência, idempotência e reconciliação. Publicação em produção ainda precisa ser confirmada.
+
+## Correção de callback OAuth (v0.6.1 — 01/10/2026)
+
+- Usuário publicou v0.6.0 e cadastrou credenciais. Health público confirmou a versão; callback retornava 404 not_found.
+- Falha reproduzida no workerd: subrequest ao Durable Object seguia o redirect de callback dentro do objeto, onde /playground não existe. Usar redirect manual preserva Location e Set-Cookie até o navegador.
+- Smoke ampliado cobre callback inválido, início autenticado, troca simulada de código, redirect de sucesso com cookie removido e conexão persistida. OAuth real depende de nova tentativa do usuário; não declarar agenda conectada com base nos mocks.

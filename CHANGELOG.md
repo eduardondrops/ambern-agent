@@ -1,3 +1,8 @@
+# v0.6.1 — Correção do retorno Google — 01/10/2026
+
+- Preserva redirecionamento OAuth do Durable Object até o navegador, corrigindo not_found no callback.
+- Regressão do fluxo OAuth no runtime workerd com Google simulado.
+
 # v0.6.0 — Conexão de agenda — 01/10/2026
 
 - OAuth Google Calendar por organização, estado de autorização de uso único e renovação de tokens no servidor.

@@ -108,5 +108,6 @@ export async function calendarRoute(req:Request,env:CalendarEnv,ns?:CalendarName
   if(req.method==='POST'&&req.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
  }
  if(!ns||!env.ORGANIZATION_ID)return json({error:'calendar_not_configured'},503);
- return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action+url.search,{method:req.method,headers:req.headers}));
+ // Preserve the callback redirect and Set-Cookie for the browser, not the DO subrequest.
+ return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action+url.search,{method:req.method,headers:req.headers,redirect:'manual'}));
 }
