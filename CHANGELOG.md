@@ -1,3 +1,10 @@
+# v0.5.0 — Playground web — 30/09/2026
+
+- Chat próprio em /playground, independente da Evolution, usando o mesmo núcleo.
+- Acesso administrativo por cookie assinado, isolamento entre sessões e checagem de Origin.
+- Histórico persistido, memória e diagnóstico visíveis; nova conversa e pausa por handoff.
+- Interface responsiva com CSP, noindex e saída renderizada como texto.
+
 # v0.4.0 — Catálogo estruturado — 30/09/2026
 
 - Especialidades, profissionais, serviços/durações, expediente e políticas no Postgres, com RLS e vínculos por organização.

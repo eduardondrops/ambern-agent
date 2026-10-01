@@ -17,3 +17,6 @@
 
 - 2026-09-30: catálogo estruturado por organização; serviços vinculam uma especialidade e profissionais vinculam múltiplos serviços por tabela associativa. RPC v3 adiciona snapshot ao início da execução sem segunda chamada de banco nem substituição das RPCs anteriores.
 - 2026-09-30: expediente administrativo é separado de disponibilidade real. Demo usa nomes explicitamente fictícios e não informa preços. Consultas locais ao catálogo são regras limitadas a perguntas completas; demais variações usam classificação, com renderização sempre pelo servidor.
+
+- 2026-09-30: VPS Evolution indisponível motivou um canal web no mesmo Worker. Playground usa o mesmo core, catálogo, memória e gateway; transporte WhatsApp permanece independente e pronto para reconexão.
+- 2026-09-30: playground interno usa o código administrativo existente para emitir cookie assinado de 8h. Chaves de serviço ficam no backend. Namespace de contato deriva da sessão assinada e de UUID da conversa; leitura restrita por organização/agente/contato. Auth por operador fica para o painel.

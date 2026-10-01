@@ -1,4 +1,4 @@
-# Ambern Agent — v0.4.0
+# Ambern Agent — v0.5.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -177,3 +177,36 @@ pedidos em linguagem natural. A consulta informativa preserva a memória de cole
 
 O catálogo é editado pelo backend/SQL nesta fase; painel de cadastro vem depois.
 Teste de isolamento: `supabase/tests/catalog.sql`, transacional com rollback.
+
+## Playground próprio (v0.5.0)
+
+Abra `/playground` no mesmo Worker. Habilitado por `ENABLE_AGENT_TEST_ENDPOINT=true`.
+Entre com o código administrativo `AGENT_TEST_TOKEN` já cadastrado; nenhuma chave
+de provedor ou do banco é inserida no navegador. Login troca o código por cookie
+assinado, Secure, HttpOnly e SameSite=Strict, com expiração em 8 horas. O código
+não fica em localStorage/sessionStorage. Mutações exigem Origin igual ao Worker.
+Limites por isolate: 10 tentativas de login e 30 mensagens por minuto.
+
+O canal web chama o mesmo `respond` e o mesmo repositório do WhatsApp, sem chamar
+a Evolution. Contatos têm namespace `web-<sessão>-<conversa>` gerado no servidor.
+Não é possível escolher organização, agente ou contato do WhatsApp no payload.
+Cada leitura de histórico filtra organização, agente e contato da sessão.
+
+Interface responsiva: chat, atalhos para catálogo, memória, estado, modelo/regra e
+ID da execução, avisos de falha, atualização do histórico e nova conversa.
+O histórico recupera as 40 execuções mais recentes da conversa atual no Supabase.
+Recarregar a mesma aba mantém a conversa; nova conversa cria contexto vazio sem
+apagar os registros anteriores. Sair/expirar e entrar novamente cria outra sessão;
+a interface desta primeira versão não lista sessões/conversas antigas.
+Logout remove o cookie deste navegador; não há lista de revogação de cookies
+copiados. Rotacionar o código invalida todas as sessões. Supabase Auth por operador
+continua reservado ao painel operacional; este acesso compartilhado é para demo.
+
+Após handoff, o chat indica pausa e permite iniciar novo teste. Não envia notificação
+para atendentes e não modifica o estado de conversas WhatsApp. A interface não muda
+os guardrails do core: sem agenda real, áudio ou texto arbitrário de LLM nesta fase.
+Falhas e pendências são visíveis; use atualizar histórico antes de reenviar após
+timeout. Dados ficam no banco, mesmo após sair. Use dados fictícios.
+
+`npm start` serve também o playground em loopback após build. Para testar no runtime
+Workers: `node scripts/check-playground-runtime.mjs` (upstreams simulados, sem secrets).

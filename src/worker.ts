@@ -1,3 +1,5 @@
+import {createPlaygroundHandler} from './playground.ts';
+import {playgroundAsset} from './playground-ui.ts';
 import {receiveWebhook,processInbound,sendText} from './evolution.ts';
 import type {ConversationNamespace,DeliveryStorage,Inbound} from './evolution.ts';
 import {createHandler} from './http.ts';
@@ -7,6 +9,7 @@ import {ChatProvider} from './provider.ts';
 export type Env = Record<string, string | undefined>;
 type Handler = (request: Request) => Promise<Response>;
 const handlers = new WeakMap<Env, Handler>();
+const playgroundHandlers = new WeakMap<Env, Handler>();
 
 export function configuredServices(env: Env) {
   const required = (name: string) => {
@@ -53,9 +56,19 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.4.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.5.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
+    if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
+      if(path==='/'&&request.method==='GET')return Response.redirect(new URL('/playground',request.url),302);
+      const asset=request.method==='GET'?playgroundAsset(path):null;
+      if(asset)return asset;
+      if(path.startsWith('/api/playground/')){
+        let web=playgroundHandlers.get(env);
+        if(!web){try{const {repo,provider}=configuredServices(env);web=createPlaygroundHandler(repo,provider,env.AGENT_TEST_TOKEN??'');playgroundHandlers.set(env,web);}catch{return Response.json({error:'service_not_configured'},{status:503});}}
+        return web(request);
+      }
+    }
     if (path !== '/api/agent/test') return Response.json({error: 'not_found'}, {status: 404});
     // The development endpoint is opt-in on a publicly reachable Worker.
     if (env.ENABLE_AGENT_TEST_ENDPOINT !== 'true') return Response.json({error: 'not_found'}, {status: 404});

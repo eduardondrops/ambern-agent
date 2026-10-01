@@ -1,4 +1,4 @@
-# Status — v0.4.0 — 30/09/2026
+# Status — v0.5.0 — 30/09/2026
 
 ## Base funcional versionada
 
@@ -81,3 +81,13 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Integração local com Supabase real respondeu a perguntas de catálogo com provider bloqueado; nenhum WhatsApp enviado nesse teste. Exemplos: run fbf099c6-4345-41d3-9e41-f42bc9ff6a28 (profissionais) e a335b620-e71b-4790-911e-032dfefcd1f4 (políticas).
 - Publicação das correções v0.3.1 confirmada pelo health público nesta sessão. Catálogo v0.4.0 versionado no commit affa55b; ainda não observado na URL pública após verificações. CLI local sem autenticação Cloudflare; confirmar deploy da main antes de declarar o catálogo ativo no WhatsApp.
 - Próximo ciclo: validar catálogo no WhatsApp após deploy; depois evoluir estado de coleta e handoff operacional antes do Google Calendar. Áudio continua adiado.
+
+## Canal próprio de testes (v0.5.0)
+
+- Health v0.4.0 confirmado após a publicação do catálogo. Teste WhatsApp posterior ficou sem entrada no banco; Evolution retornou 502 Connection refused. Usuário confirmou problema na VPS e solicitou canal web próprio.
+- Playground implementado no mesmo Worker com chat, memória, histórico da conversa atual e diagnóstico. Não depende da Evolution nem envia WhatsApp.
+- Cookie de sessão assinado com TTL de 8h; código administrativo não persiste no armazenamento JS. Validação de Origin para writes, payload bounded, rate limit por isolate e CSP.
+- Contato web composto no servidor a partir da sessão assinada; payload não escolhe tenant/agente/JID. Queries de histórico filtram organização, agente e contato.
+- 50 testes automatizados passaram. Smoke workerd do playground sem variáveis Evolution passou; regressão do Worker/DO WhatsApp e empacotamento Wrangler também passaram.
+- Publicação v0.5.0 e teste visual em produção pendentes neste registro; não declarar a interface disponível antes de observar a URL pública.
+- Limitações: acesso compartilhado de demonstração, histórico limitado às últimas 40 execuções da conversa atual, sem lista de conversas antigas, Auth por operador futuro. Logout remove cookie local; rotação do código revoga todas as sessões.

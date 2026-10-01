@@ -1,6 +1,6 @@
 {
   "name": "ambern-agent",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Ambern multi-tenant receptionist engine \u2014 milestone 1 foundation",
   "directories": {
     "test": "tests"
