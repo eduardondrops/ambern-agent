@@ -107,7 +107,7 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Playground permite conectar a conta e consultar bloqueios por data. Seleção de calendário é configuração confiável; frontend não escolhe tenant ou agenda.
 - 61 testes passaram, lint/typecheck/build e smoke workerd do playground com upstreams simulados passaram; empacotamento Wrangler passou.
 - Faltam GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET e consentimento real no Google. Instruções em docs/GOOGLE_CALENDAR.md. OAuth real e consulta pelo Worker ainda não validados.
-- Esta versão não cria reservas e não consulta disponibilidade pelo chat. M4 permanece parcial: faltam regras clínicas, vínculo profissional/calendário, confirmação, concorrência, idempotência e reconciliação. Publicação em produção ainda precisa ser confirmada.
+- Esta versão não cria reservas e não consulta disponibilidade pelo chat. M4 permanece parcial: faltam regras clínicas, vínculo profissional/calendário, confirmação, concorrência, idempotência e reconciliação. Em 02/10/2026, health e playground públicos confirmaram v0.7.0 publicada (código 33eede2). Autorização de edição e teste com Google real permanecem pendentes.
 
 ## Correção de callback OAuth (v0.6.1 — 01/10/2026)
 
@@ -130,4 +130,4 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - 73 testes, lint, typecheck e build passaram. Smoke workerd percorreu login, OAuth e as três alterações mantendo um evento. Duas conversas confirmando simultaneamente a mesma vaga: uma confirmação e um conflito, sem segundo evento nessa vaga. Google e banco simulados nesse smoke. Empacotamento Wrangler passou.
 - Integração com Supabase real e Google simulado completou 7 mensagens, 3 mutações sobre 1 evento, memória final Retorno de cirurgia; run final e5d2d943-5f9c-4154-aa24-95f49b8a4a96. Nenhum evento Google real ou WhatsApp enviado.
 - Sem alterações no schema/RLS: histórico e memória nas RPCs existentes; consultas e journal no DO. Não há espelho de appointments no Postgres ou transação distribuída. Sem cancelamento, feriados/buffers ou múltiplos profissionais. Conflitos com gravações externas simultâneas não têm garantia atômica pela API Google.
-- Falta novo consentimento de edição e teste real pelo usuário; M4 continua parcial. Roteiro e limites em docs/BOOKING.md. Publicação em produção ainda precisa ser confirmada.
+- Falta novo consentimento de edição e teste real pelo usuário; M4 continua parcial. Roteiro e limites em docs/BOOKING.md. Em 02/10/2026, health e playground públicos confirmaram v0.7.0 publicada (código 33eede2). Autorização de edição e teste com Google real permanecem pendentes.
