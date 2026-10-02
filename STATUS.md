@@ -8,7 +8,7 @@
 - Confirmação exige expressão afirmativa inequívoca; uma interpretação ambígua invalida a proposta antiga. O modelo só prepara pedidos, nunca confirma operações sozinho.
 - LLM: uma repetição limitada para falha transitória de interpretação, timeout de 15s por tentativa. Sem repetir operações de agenda; rate limit não é repetido automaticamente.
 - 92 testes automatizados passaram. A conversa relatada pelo usuário foi reproduzida com sucesso; casos de linguagem informal passaram em workerd com upstreams simulados. Quatro cenários de interpretação passaram com regras locais e OpenRouter real, sem alterações externas. Falhas transitórias apareceram nas primeiras sondagens; disponibilidade do modelo gratuito continua variável.
-- Nenhuma migration ou ativação do novo fluxo na Evolution. Publicação v0.9.0 ainda aguardando verificação pública.
+- Nenhuma migration ou ativação do novo fluxo na Evolution. v0.9.0 publicada: commit 06ed0ba, CI e Workers Builds concluídos com sucesso. Health e HTML públicos confirmaram a versão em 02/10/2026. Sessão autenticada do usuário e eventos Google reais não foram alterados neste teste.
 
 ## Ciclo anterior: secretária no playground
 
