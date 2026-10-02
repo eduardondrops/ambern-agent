@@ -1,4 +1,4 @@
-# Ambern Agent — v0.8.0
+# Ambern Agent — v0.8.1
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -236,6 +236,6 @@ Configuração: [docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md). Ainda sem cr
 
 Criação, alteração de motivo e remarcação na mesma conversa, com confirmação e evento estável. Consulte [docs/BOOKING.md](docs/BOOKING.md) para autorização, roteiro e limites. Google Calendar e o Durable Object guardam o estado da consulta; Supabase guarda histórico e memória conversacional.
 
-## Secretária no playground (v0.8.0)
+## Secretária no playground (v0.8.1)
 
 Cadastro fictício persistente, várias consultas por paciente, cancelamento confirmado, seleção de profissional/agenda e controles de atendimento humano. Restrito ao canal web; RAG e ativação Evolution são as próximas fases. Roteiro e limites: [docs/SECRETARY.md](docs/SECRETARY.md).

@@ -63,3 +63,8 @@ test('clinical questions pause before secretary tools and model',async()=>{
  let calls=0,state='';const repo={playgroundSecretary:true,async begin(){return {status:'pending',run_id:randomUUID(),ai_enabled:true};},async booking(){calls++;return {reply:'wrong'};},async finish(_r:string,_text:string,s:string){state=s;},async fail(){}};
  await respond({message:'Posso tomar um medicamento?',contact:'web-test',request_id:randomUUID()},repo,{async complete(){throw Error('LLM called');}});assert.equal(calls,0);assert.equal(state,'handoff');
 });
+
+test('removed services cannot be selected through legacy aliases',async()=>{
+ const f=fixture();f.clinic.services=['Dermatologia'];await f.register();await f.send('confirmo');
+ assert.match((await f.send('alterar o motivo para retorno de cirurgia')).reply,/Escolha um único motivo: Dermatologia/);await f.send('confirmo');assert.equal(f.writes(),1);assert.equal([...f.events.values()][0]!.service,'Dermatologia');
+});

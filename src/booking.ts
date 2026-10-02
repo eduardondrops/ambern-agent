@@ -50,7 +50,7 @@ export class BookingEngine {
   if(replay){if(replay.message!==input.message)throw new AppError('request_conflict',409);return replay.result;}
   let text=norm(input.message),picked=false,clearJournal=false;
   const clinic=this.options?.clinic,services=clinic?.services??bookingServices;
-  const chooseService=(text:string)=>services.find(s=>norm(s)===norm(text))??(services.includes('Dermatologia')?service(text):undefined);
+  const chooseService=(text:string)=>services.find(s=>norm(s)===norm(text))??services.find(s=>s===service(text));
   const rules=(start:string)=>{if(!clinic)return allowedTime(start,this.now());const n=Date.parse(start),local=new Date(n-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes();return Number.isFinite(n)&&n>=this.now()+30*minute&&n<=this.now()+90*86400000&&clinic.hours.weekdays.includes(local.getUTCDay())&&h>=clinic.hours.open&&h+30<=clinic.hours.close&&h%30===0;};
   const describe=(a:Appointment)=>label(a)+(a.professional?' · '+(clinic?.professionals.find(p=>p.id===a.professional)?.name??'profissional indisponível'):'');
   const get=(a:Appointment)=>this.calendar.get(a.id,a.professional);
