@@ -1,4 +1,14 @@
-# Status — v0.7.0 — 01/10/2026
+# Status — v0.8.0 — 02/10/2026
+
+## Ciclo atual: secretária no playground
+
+- Implementados cadastro fictício (nome, telefone, convênio), busca/retorno entre conversas, múltiplas consultas, seleção, cancelamento e profissionais com calendários configuráveis.
+- Assumir/devolver à IA e resposta humana no simulador; propostas invalidadas na retomada. Novas funcionalidades somente no playground, não no Evolution.
+- Migration 20261002161330 aplicada no Supabase. Testes SQL com roles service_role/authenticated/anon e rollback passaram; advisors de segurança sem alertas.
+- Lint, typecheck, 82 testes automatizados, três smokes workerd com upstreams simulados e Wrangler dry-run passaram. Google real e interface autenticada em produção ainda não foram validados nesta versão.
+- Pendentes: publicação confirmada, consentimento de edição/teste real Google, RAG, áudio, acesso por operador e validação/ativação WhatsApp. Detalhes em docs/SECRETARY.md.
+
+## Histórico de versões (os limites abaixo descrevem cada etapa)
 
 ## Base funcional versionada
 

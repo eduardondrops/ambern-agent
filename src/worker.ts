@@ -15,7 +15,7 @@ type Handler = (request: Request) => Promise<Response>;
 const handlers = new WeakMap<Env, Handler>();
 const playgroundHandlers = new WeakMap<Env, Handler>();
 
-export function configuredServices(env: Env) {
+export function configuredServices(env: Env,playground=false) {
   const required = (name: string) => {
     const value = env[name];
     if (!value) throw new Error('Missing configuration');
@@ -36,8 +36,9 @@ export function configuredServices(env: Env) {
     }),
   };
   const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
-  if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory)=>{
-   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input,memory})}));
+  services.repo.playgroundSecretary=playground&&env.ENABLE_PLAYGROUND_SECRETARY==='true';
+  if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory,controlVersion)=>{
+   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input,memory,playground:services.repo.playgroundSecretary,control_version:controlVersion})}));
    const data=await r.json() as any;if(!r.ok)throw new AppError(data.error??'calendar_failed',r.status);return data;
   };
   return services;
@@ -66,7 +67,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.7.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.8.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
@@ -76,7 +77,7 @@ export default {
       if(asset)return asset;
       if(path.startsWith('/api/playground/')){
         let web=playgroundHandlers.get(env);
-        if(!web){try{const {repo,provider}=configuredServices(env);web=createPlaygroundHandler(repo,provider,env.AGENT_TEST_TOKEN??'');playgroundHandlers.set(env,web);}catch{return Response.json({error:'service_not_configured'},{status:503});}}
+        if(!web){try{const {repo,provider}=configuredServices(env,true);web=createPlaygroundHandler(repo,provider,env.AGENT_TEST_TOKEN??'');playgroundHandlers.set(env,web);}catch{return Response.json({error:'service_not_configured'},{status:503});}}
         return web(request);
       }
     }

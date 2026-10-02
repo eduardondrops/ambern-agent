@@ -1,3 +1,6 @@
+import {clinicConfig} from './clinic-config.ts';
+import {Secretary} from './secretary.ts';
+import {SupabaseRepository} from './repository.ts';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {AppError,parseInput} from './core.ts';
 import {readMemory} from './memory.ts';
@@ -40,28 +43,28 @@ export class GoogleCalendarConnection {
   try{const d=await this.token({grant_type:'refresh_token',refresh_token:t.refresh});t.access=d.access_token as string;t.expires=Date.now()+Number(d.expires_in)*1000;if(typeof d.refresh_token==='string')t.refresh=d.refresh_token;await this.ctx.storage.put('tokens',t);return t.access;}
   catch(e){if(e instanceof AppError&&e.code==='calendar_reconnect_required')await this.ctx.storage.delete('tokens');throw e;}
  }
- private async busy(access:string,min:string,max:string){
+ private async busy(access:string,min:string,max:string,calendar=this.env.GOOGLE_CALENDAR_ID!){
   let r:Response;
-  try{r=await this.transport('https://www.googleapis.com/calendar/v3/freeBusy',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({timeMin:min,timeMax:max,timeZone:'America/Sao_Paulo',items:[{id:this.env.GOOGLE_CALENDAR_ID}]}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('calendar_unreachable',503);}
+  try{r=await this.transport('https://www.googleapis.com/calendar/v3/freeBusy',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({timeMin:min,timeMax:max,timeZone:'America/Sao_Paulo',items:[{id:calendar}]}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('calendar_unreachable',503);}
   if(!r.ok){
    const failure=await r.json().catch(()=>({})) as any;
    const reasons=[...(failure?.error?.errors??[]).map((e:any)=>e.reason),...(failure?.error?.details??[]).map((e:any)=>e.reason)];
    const code=reasons.some((reason:string)=>['accessNotConfigured','SERVICE_DISABLED'].includes(reason))?'calendar_api_disabled':r.status===401?'calendar_reconnect_required':r.status===403?'calendar_permission_denied':'calendar_query_failed';
    throw new AppError(code,503);
   }
-  const d=await r.json() as any,entry=d?.calendars?.[this.env.GOOGLE_CALENDAR_ID!];
+  const d=await r.json() as any,entry=d?.calendars?.[calendar];
   if(!entry||entry.errors?.length||!Array.isArray(entry.busy))throw new AppError('calendar_access_denied',403);
   if(entry.busy.some((b:any)=>!Number.isFinite(Date.parse(b.start))||!Number.isFinite(Date.parse(b.end))||Date.parse(b.start)>=Date.parse(b.end)))throw new AppError('calendar_invalid_response',502);
   return entry.busy.map((b:any)=>({start:b.start,end:b.end}));
  }
- private async eventRequest(path:string,method='GET',body?:unknown,etag?:string):Promise<any>{
+ private async eventRequest(path:string,method='GET',body?:unknown,etag?:string,calendar=this.env.GOOGLE_CALENDAR_ID!):Promise<any>{
   let r:Response;
-  try{r=await this.transport('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(this.env.GOOGLE_CALENDAR_ID!)+'/events'+path,{method,headers:{Authorization:'Bearer '+await this.access(),'Content-Type':'application/json',...(etag?{'If-Match':etag}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('booking_uncertain',503);}
+  try{r=await this.transport('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendar)+'/events'+path,{method,headers:{Authorization:'Bearer '+await this.access(),'Content-Type':'application/json',...(etag?{'If-Match':etag}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('booking_uncertain',503);}
   if(method==='GET'&&(r.status===404||r.status===410))return null;
   if(r.status===412||r.status===409)throw new AppError('booking_conflict',409);
   if(r.status===403)throw new AppError('calendar_permission_denied',403);
   if(!r.ok)throw new AppError('booking_uncertain',503);
-  return r.json();
+  return r.status===204?null:r.json();
  }
  private decodeAppointment(event:any,owner:string):Appointment|null {
   if(!event||event.status==='cancelled')return null;
@@ -69,12 +72,13 @@ export class GoogleCalendarConnection {
   if(p?.ambernOwner!==owner||p?.ambernOrganization!==this.env.ORGANIZATION_ID||typeof event.etag!=='string'||typeof event.id!=='string'||typeof p?.ambernName!=='string'||typeof p?.ambernService!=='string'||typeof p?.ambernOperation!=='string'||!Number.isFinite(Date.parse(event.start?.dateTime))||!Number.isFinite(Date.parse(event.end?.dateTime)))throw new AppError('booking_external_change',409);
   // Refuse manual edits to the managed reason rather than silently overwrite them.
   if(Date.parse(event.end.dateTime)-Date.parse(event.start.dateTime)!==30*60000||event.summary!=='[DEMO Ambern] '+p.ambernService+' — '+p.ambernName)throw new AppError('booking_external_change',409);
-  return {id:event.id,name:p.ambernName,service:p.ambernService,start:event.start.dateTime,end:event.end.dateTime,etag:event.etag,operation:p.ambernOperation};
+  return {id:event.id,name:p.ambernName,service:p.ambernService,start:event.start.dateTime,end:event.end.dateTime,etag:event.etag,operation:p.ambernOperation,...(p.ambernProfessional?{professional:p.ambernProfessional}:{})};
  }
- private async getAppointment(id:string,owner:string){return this.decodeAppointment(await this.eventRequest('/'+encodeURIComponent(id)),owner);}
- private async occupied(start:string,end:string,exclude?:string):Promise<{start:string;end:string}[]>{
-  if(!exclude)return this.busy(await this.access(),start,end);
-  const data=await this.eventRequest('?'+new URLSearchParams({timeMin:start,timeMax:end,singleEvents:'true',maxResults:'2500',timeZone:'America/Sao_Paulo'}));
+ private calendarFor(professional?:string){if(!professional)return this.env.GOOGLE_CALENDAR_ID!;const p=clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!).professionals.find(p=>p.id===professional);if(!p)throw new AppError('booking_professional_unavailable',409);return p.calendar_id;}
+ private async getAppointment(id:string,owner:string,professional?:string){const a=this.decodeAppointment(await this.eventRequest('/'+encodeURIComponent(id),'GET',undefined,undefined,this.calendarFor(professional)),owner);if(a&&a.professional!==professional)throw new AppError('booking_external_change',409);return a;}
+ private async occupied(start:string,end:string,exclude?:string,professional?:string):Promise<{start:string;end:string}[]>{
+  if(!exclude)return this.busy(await this.access(),start,end,this.calendarFor(professional));
+  const data=await this.eventRequest('?'+new URLSearchParams({timeMin:start,timeMax:end,singleEvents:'true',maxResults:'2500',timeZone:'America/Sao_Paulo'}),'GET',undefined,undefined,this.calendarFor(professional));
   if(!Array.isArray(data?.items)||data.nextPageToken)throw new AppError('calendar_invalid_response',502);
   return data.items.filter((e:any)=>e.id!==exclude&&e.status!=='cancelled'&&e.transparency!=='transparent').map((e:any)=>{
    const a=e.start?.dateTime??(e.start?.date?e.start.date+'T00:00:00-03:00':''),b=e.end?.dateTime??(e.end?.date?e.end.date+'T00:00:00-03:00':'');
@@ -83,8 +87,8 @@ export class GoogleCalendarConnection {
   });
  }
  private async writeAppointment(value:Appointment,owner:string,create:boolean,etag?:string):Promise<Appointment>{
-  const body={...(create?{id:value.id}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation}},...(create?{description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.',transparency:'opaque',reminders:{useDefault:false}}:{})};
-  const event=await this.eventRequest(create?'?sendUpdates=none':'/'+encodeURIComponent(value.id)+'?sendUpdates=none',create?'POST':'PATCH',body,etag);
+  const body={...(create?{id:value.id}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation,...(value.professional?{ambernProfessional:value.professional}:{})}},...(create?{description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.',transparency:'opaque',reminders:{useDefault:false}}:{})};
+  const event=await this.eventRequest(create?'?sendUpdates=none':'/'+encodeURIComponent(value.id)+'?sendUpdates=none',create?'POST':'PATCH',body,etag,this.calendarFor(value.professional));
   const result=this.decodeAppointment(event,owner);if(!result)throw new AppError('booking_uncertain',503);return result;
  }
  private async handle(req:Request):Promise<Response>{
@@ -105,9 +109,23 @@ export class GoogleCalendarConnection {
     if(body.agent!==this.env.AGENT_ID)throw new AppError('unauthorized',403);
     const input=parseInput(body.input);
     const scope=JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);
-    const owner=createHash('sha256').update(scope+'|'+input.contact).digest('hex');
-    const engine=new BookingEngine(this.ctx.storage,{ready:async()=>{const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},get:id=>this.getAppointment(id,owner),occupied:(start,end,exclude)=>this.occupied(start,end,exclude),write:(value,o,create,etag)=>this.writeAppointment(value,o,create,etag)},scope);
-    return json(await engine.handle(input,readMemory(body.memory)));
+    const clinic=body.playground===true?clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!):undefined;
+    if(clinic&&!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(input.contact))throw new AppError('unauthorized',403);
+    const makeEngine=(ownerContact:string)=>{
+     const owner=createHash('sha256').update(scope+'|'+ownerContact).digest('hex');
+     return new BookingEngine(this.ctx.storage,{
+      ready:async()=>{const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},
+      get:(id,p)=>this.getAppointment(id,owner,p),occupied:(start,end,exclude,p)=>this.occupied(start,end,exclude,p),
+      remove:async(id,etag,p)=>{await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
+      write:(value,o,create,etag)=>this.writeAppointment(value,o,create,etag)
+     },scope,Date.now,clinic?{clinic,ownerContact}:undefined);
+    };
+    if(clinic){
+     const patients=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);
+     const secretary=new Secretary(this.ctx.storage,patients,clinic,scope);
+     return json(await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,async(patient,message,memory,reset)=>{const engine=makeEngine('patient-'+patient.id);if(reset)await engine.reset(input.contact);return engine.handle(message,memory);}));
+    }
+    return json(await makeEngine(input.contact).handle(input,readMemory(body.memory)));
    }
    if(action==='/start'){
     const state=randomBytes(32).toString('base64url');

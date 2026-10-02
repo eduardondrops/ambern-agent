@@ -8,9 +8,10 @@ export class AppError extends Error {
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 export type Completion = { text: string; model: string; usage: Record<string, unknown> };
 export interface Provider { complete(messages: Message[]): Promise<Completion> }
-export type Start = { status: string; run_id: string; reply?: string; ai_enabled?: boolean; facts?: unknown; history?: Message[]; memory?: Memory; catalog?: unknown };
+export type Start = { status: string; run_id: string; reply?: string; ai_enabled?: boolean; facts?: unknown; history?: Message[]; memory?: Memory; catalog?: unknown; control_version?:number };
 export interface Repository {
-  booking?(input:Input,memory:Memory):Promise<BookingReply|null>;
+  playgroundSecretary?:boolean;
+  booking?(input:Input,memory:Memory,controlVersion?:number):Promise<BookingReply|null>;
   begin(input: Input): Promise<Start>;
   finish(run: string, reply: string, state: string, model: string, usage: Record<string, unknown>, memory?: Memory): Promise<void>;
   fail(run: string, code: string): Promise<void>;
@@ -33,15 +34,17 @@ export async function respond(input: Input, repo: Repository, provider: Provider
     const memory=readMemory(start.memory);
     const text = input.message.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const emergency = /dor no peito|falta de ar|nao consigo respirar|desmaio/.test(text);
+    const administrativeOnly=repo.playgroundSecretary===true;
+    const clinical=administrativeOnly&&/\b(dor|doendo|sangramento|sintoma|remedio|medicamento|diagnostico|exame|laudo|receita|dosagem|posso tomar|devo tomar|anestesia|inchaco|infeccao)\b/.test(text);
     const human = /humano|atendente|reembolso|cobranca|reclamacao/.test(text);
-    if (!start.ai_enabled || emergency || human) {
+    if (!start.ai_enabled || emergency || human || clinical) {
       const reply = !start.ai_enabled ? '' : emergency
         ? 'Não posso avaliar sintomas por aqui. Se houver risco imediato, procure atendimento de urgência ou ligue 192. Vou sinalizar a necessidade de atendimento humano.'
-        : 'Vou sinalizar sua conversa para atendimento humano. A automação ficará pausada.';
+        : clinical ? 'Meu atendimento é administrativo. Não avalio sintomas, exames ou tratamentos. Vou sinalizar a conversa para o profissional; a IA ficará pausada.' : 'Vou sinalizar sua conversa para atendimento humano. A automação ficará pausada.';
       await repo.finish(start.run_id,reply,'handoff','policy',{},memory);
       return {run_id:start.run_id,reply,state:'handoff'};
     }
-    const booking=await repo.booking?.(input,memory);
+    const booking=await repo.booking?.(input,memory,start.control_version??0);
     if(booking){await repo.finish(start.run_id,booking.reply,'active','calendar-tools-v1',{},booking.memory??memory);return {run_id:start.run_id,reply:booking.reply,state:'active'};}
     const facts=(start.facts??{}) as Record<string,unknown>;
     const clinic=readCatalog(start.catalog);

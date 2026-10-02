@@ -28,3 +28,8 @@
 
 - 2026-10-01: agenda demo usa estado e journal no Durable Object existente por organização/calendário, com chave por agente/contato. Serialização cobre proposta, verificação e mutação; Supabase conserva runs/mensagens/memória com RPCs existentes. Não introduzir tabela de appointments sem necessidade de painel; espelho transacional no Postgres fica pendente e não é alegado nesta versão.
 - 2026-10-01: escopo calendar.events exige novo consentimento. Somente evento gerenciado e vinculado à conversa pode ser alterado; patches condicionais por ETag preservam campos não gerenciados. Timeout de escrita exige reconciliação por marcador persistido; nunca repetir cegamente. Regras demo versionadas: 3 serviços, 30 min, seg–sex 08–18, sem feriados/buffers, uma consulta por conversa.
+
+- 2026-10-02: serviço gerenciado de secretária administrativa. Ambern mantém configuração; médico não precisa operar um SaaS. Primeiro playground, depois base administrativa/RAG, depois Evolution.
+- 2026-10-02: pacientes fictícios em tabela separada. Vincular telefone digitado só é permitido no simulador administrativo autenticado, com confirmação, nunca como verificação de identidade no WhatsApp.
+- 2026-10-02: consultas por paciente estável, propostas por conversa e journal de operação por paciente no DO. Calendários permitidos são configuração do operador; usuário escolhe profissional, nunca calendar_id arbitrário.
+- 2026-10-02: controle humano tem auditoria tenant-scoped e revisão de conversa, bloqueado durante execução pendente; retomada invalida rascunhos/propostas mas preserva operações incertas. FAQs futuras não podem executar ferramentas.

@@ -2,8 +2,8 @@ import {createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {AppError,parseInput,respond} from './core.ts';
 import type {Provider,Repository} from './core.ts';
 import type {Memory} from './memory.ts';
-export type PlaygroundSnapshot={state:string;memory:Memory;runs:{id:string;request_id:string;input:string;reply:string|null;status:string;error_code:string|null;model:string|null;created_at:string}[]};
-export interface PlaygroundRepository extends Repository {snapshot(contact:string):Promise<PlaygroundSnapshot>}
+export type PlaygroundSnapshot={state:string;memory:Memory;actions?:{id:string;action:string;content:string;created_at:string}[];runs:{id:string;request_id:string;input:string;reply:string|null;status:string;error_code:string|null;model:string|null;created_at:string}[]};
+export interface PlaygroundRepository extends Repository {snapshot(contact:string):Promise<PlaygroundSnapshot>;control?(contact:string,request:string,action:string,content:string):Promise<unknown>}
 const cookieName='__Host-ambern_playground';
 const lifetime=8*60*60;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -54,6 +54,15 @@ export function createPlaygroundHandler(repo:PlaygroundRepository,provider:Provi
     if(typeof data.conversation_id!=='string'||!uuid.test(data.conversation_id))throw new AppError('invalid_conversation',400);
     const input=parseInput({request_id:data.request_id,message:data.message,contact:'web-'+sid+'-'+data.conversation_id});
     return json(await respond(input,repo,provider));
+   }
+   if(path==='/api/playground/control'&&req.method==='POST'){
+    if(++sends>30)return json({error:'rate_limited'},429);
+    const data=await body(req);
+    if(Object.keys(data).some(k=>!['conversation_id','request_id','action','content'].includes(k)))throw new AppError('unknown_field',400);
+    if(typeof data.conversation_id!=='string'||!uuid.test(data.conversation_id)||typeof data.request_id!=='string'||!uuid.test(data.request_id))throw new AppError('invalid_conversation',400);
+    if(!['pause','resume','note'].includes(String(data.action))||typeof data.content!=='string'||data.content.length>2000)throw new AppError('invalid_input',400);
+    if(!repo.control)throw new AppError('control_unavailable',503);
+    return json(await repo.control('web-'+sid+'-'+data.conversation_id,data.request_id,String(data.action),data.content));
    }
    const match=path.match(/^\/api\/playground\/conversations\/([^/]+)$/);
    if(match&&req.method==='GET'){

@@ -10,6 +10,7 @@
   "vars": {
     "LLM_PROVIDER": "openrouter",
     "ENABLE_CALENDAR_BOOKING": "true",
+    "ENABLE_PLAYGROUND_SECRETARY": "true",
     "OPENROUTER_MODEL": "openrouter/free",
     "SUPABASE_URL": "https://idndhjhqfnwdavqzpxjx.supabase.co",
     "ORGANIZATION_ID": "b1edfd92-44dc-41e2-a3d7-5b435856714b",

@@ -253,3 +253,11 @@ Uma fase termina quando:
 - autorização e isolamento tenant foram testados;
 - nenhuma resposta afirma ação concluída sem confirmação da tool ou fonte real;
 - decisões arquiteturais importantes foram registradas em DECISIONS.md.
+
+## Prioridade acordada — 02/10/2026
+
+1. Validar secretária administrativa no playground: cadastro mínimo, retorno, agenda e intervenção humana (v0.8 implementa o fluxo; Google real ainda requer validação).
+2. Adicionar base administrativa da clínica com fontes e isolamento; ver docs/KNOWLEDGE_BASE.md.
+3. Levar o fluxo aprovado ao Evolution, com identificação pelo canal e pausa/retomada humana verificadas.
+
+Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agenda; não precisa cadastrar leads ou administrar banco/painel. Áudio permanece extensão futura.

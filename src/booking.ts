@@ -1,14 +1,16 @@
 import {createHash,randomUUID} from 'node:crypto';
+import type {ClinicConfig} from './clinic-config.ts';
 import {AppError} from './core.ts';
 import type {Input} from './core.ts';
 import type {Memory} from './memory.ts';
 import type {CalendarStorage} from './google-calendar.ts';
 export type BookingReply={reply:string;memory?:Memory};
-export type Appointment={id:string;name:string;service:string;start:string;end:string;etag:string;operation:string};
+export type Appointment={id:string;name:string;service:string;start:string;end:string;etag:string;operation:string;professional?:string};
 export interface BookingCalendar {
  ready():Promise<void>;
- get(id:string):Promise<Appointment|null>;
- occupied(start:string,end:string,exclude?:string):Promise<{start:string;end:string}[]>;
+ get(id:string,professional?:string):Promise<Appointment|null>;
+ occupied(start:string,end:string,exclude?:string,professional?:string):Promise<{start:string;end:string}[]>;
+ remove?(id:string,etag:string,professional?:string):Promise<void>;
  write(value:Appointment,owner:string,create:boolean,etag?:string):Promise<Appointment>;
 }
 export const bookingServices=['Dermatologia','Retorno de cirurgia','Clínica geral'];
@@ -29,40 +31,67 @@ export function allowedTime(start:string,now:number):boolean {
  return Number.isFinite(time)&&time>=now+30*minute&&time<=now+90*86400000&&day>=1&&day<=5&&h>=480&&h+30<=1080&&h%30===0;
 }
 const label=(a:Pick<Appointment,'service'|'start'>)=>a.service+' — '+new Date(a.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})+' (São Paulo), 30 minutos';
-type Draft={kind:'create'|'reason'|'move';name?:string;service?:string;start?:string;day?:string;base?:Appointment};
+type Draft={kind:'create'|'reason'|'move'|'cancel';name?:string;service?:string;start?:string;day?:string;professional?:string;base?:Appointment};
 type Proposal={id:string;expires:number;draft:Draft;target:Appointment};
-type State={appointment?:Appointment;draft?:Draft;proposal?:Proposal;operation?:Proposal};
-const same=(a:Appointment,b:Appointment)=>a.id===b.id&&a.name===b.name&&a.service===b.service&&Date.parse(a.start)===Date.parse(b.start)&&Date.parse(a.end)===Date.parse(b.end);
+type State={appointment?:Appointment;appointments?:Appointment[];selection?:{message:string;ids:string[];expires:number};draft?:Draft;proposal?:Proposal;operation?:Proposal};
+const same=(a:Appointment,b:Appointment)=>a.professional===b.professional&&a.id===b.id&&a.name===b.name&&a.service===b.service&&Date.parse(a.start)===Date.parse(b.start)&&Date.parse(a.end)===Date.parse(b.end);
 export class BookingEngine {
- constructor(private storage:CalendarStorage,private calendar:BookingCalendar,private scope:string,private now:()=>number=Date.now){}
+ constructor(private storage:CalendarStorage,private calendar:BookingCalendar,private scope:string,private now:()=>number=Date.now,private options?:{clinic:ClinicConfig;ownerContact:string}){}
+ async reset(contact:string){
+  const owner=createHash('sha256').update(this.scope+'|'+(this.options?.ownerContact??contact)).digest('hex');
+  const key='booking:'+owner+(this.options?':'+contact:'');
+  const state=await this.storage.get<State>(key);if(state){delete state.draft;delete state.proposal;delete state.selection;await this.storage.put(key,state);}
+ }
  async handle(input:Input,memory:Memory):Promise<BookingReply|null>{
-  const owner=createHash('sha256').update(this.scope+'|'+input.contact).digest('hex');
-  const key='booking:'+owner,state=await this.storage.get<State>(key)??{};
+  const owner=createHash('sha256').update(this.scope+'|'+(this.options?.ownerContact??input.contact)).digest('hex');
+  const key='booking:'+owner+(this.options?':'+input.contact:''),state=await this.storage.get<State>(key)??{};
   const replayKey='booking-reply:'+owner+':'+input.request_id;
   const replay=await this.storage.get<{message:string;result:BookingReply}>(replayKey);
   if(replay){if(replay.message!==input.message)throw new AppError('request_conflict',409);return replay.result;}
-  const text=norm(input.message);
+  let text=norm(input.message),picked=false,clearJournal=false;
+  const clinic=this.options?.clinic,services=clinic?.services??bookingServices;
+  const chooseService=(text:string)=>services.find(s=>norm(s)===norm(text))??(services.includes('Dermatologia')?service(text):undefined);
+  const rules=(start:string)=>{if(!clinic)return allowedTime(start,this.now());const n=Date.parse(start),local=new Date(n-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes();return Number.isFinite(n)&&n>=this.now()+30*minute&&n<=this.now()+90*86400000&&clinic.hours.weekdays.includes(local.getUTCDay())&&h>=clinic.hours.open&&h+30<=clinic.hours.close&&h%30===0;};
+  const describe=(a:Appointment)=>label(a)+(a.professional?' · '+(clinic?.professionals.find(p=>p.id===a.professional)?.name??'profissional indisponível'):'');
+  const get=(a:Appointment)=>this.calendar.get(a.id,a.professional);
+  if(clinic){state.appointments=await this.storage.get<Appointment[]>('appointments:'+owner)??[];state.operation=await this.storage.get<Proposal>('booking-operation:'+owner);}
+
   const save=async(reply:string):Promise<BookingReply>=>{
    await this.storage.put(key,state);
+   if(clinic){await this.storage.put('appointments:'+owner,state.appointments??[]);if(clearJournal)await this.storage.delete('booking-operation:'+owner);}
    const a=state.appointment;
-   const result:BookingReply={reply,...(a?{memory:{...memory,name:a.name,specialty:a.service,preference:label(a),collecting:false}}:{})};
+   const result:BookingReply={reply,...(a?{memory:{...memory,name:a.name,specialty:a.service,preference:label(a).slice(0,120),collecting:false}}:{})};
    await this.storage.put(replayKey,{message:input.message,result});return result;
   };
   const complete=async(p:Proposal,a:Appointment)=>{
    if(!same(a,p.target)||a.operation!==p.id)throw new AppError('booking_uncertain',503);
-   state.appointment=a;delete state.operation;delete state.proposal;delete state.draft;
+   state.appointment=a;if(clinic)state.appointments=[...(state.appointments??[]).filter(e=>e.id!==a.id),a];delete state.operation;
+   if(clinic)clearJournal=true;delete state.proposal;delete state.draft;
    const prefix=p.draft.kind==='create'?'Consulta de demonstração confirmada':p.draft.kind==='reason'?'Motivo atualizado; data e horário preservados':'Consulta remarcada; motivo preservado';
-   return save(prefix+': '+label(a)+'. Identificador do evento: '+a.id+'.');
+   return save(prefix+': '+describe(a)+'. Identificador do evento: '+a.id+'.');
   };
-  if(/^(quais servicos|quais servicos voces tem|quais especialidades|quais especialidades voces tem)$/.test(text))return save('Para agendamento na agenda de demonstração DR ELON MUSK: '+bookingServices.join(', ')+'. Todos duram 30 minutos. Segunda a sexta, das 08h às 18h, fuso São Paulo. Use dados fictícios.');
+  if(/^(quais servicos|quais servicos voces tem|quais especialidades|quais especialidades voces tem)$/.test(text))return save('Para agendamento na agenda de demonstração DR ELON MUSK: '+services.join(', ')+'. Todos duram 30 minutos. Segunda a sexta, das 08h às 18h, fuso São Paulo. Use dados fictícios.');
   // An interrupted write is reconciled by its stored operation marker. Never blindly resend it.
   if(state.operation){
-   await this.calendar.ready();const actual=await this.calendar.get(state.operation.target.id);
+   await this.calendar.ready();const actual=await get(state.operation.target);
+   if(state.operation.draft.kind==='cancel'&&!actual){const id=state.operation.target.id;state.appointments=(state.appointments??[]).filter(a=>a.id!==id);delete state.operation;delete state.proposal;delete state.draft;delete state.appointment;clearJournal=true;return save('Cancelamento confirmado na agenda.');}
    if(actual&&actual.operation===state.operation.id)return complete(state.operation,actual);
    return save('Existe uma alteração com resultado incerto. Não vou repetir nem criar outro evento. Solicite atendimento humano para conferir a agenda.');
   }
+  if(clinic&&/^(minhas consultas|minha consulta|ver consultas|ver consulta)$/.test(text)){
+   await this.calendar.ready();const live:Appointment[]=[];
+   for(const a of state.appointments??[]){const current=await get(a);if(current&&Date.parse(current.end)>this.now())live.push(current);}
+   state.appointments=live;delete state.appointment;
+   return save(live.length?'Consultas registradas: '+live.map((a,i)=>(i+1)+'. '+describe(a)).join('; ')+'. Para alterar, peça remarcação, troca de motivo ou cancelamento.':'Não há consultas futuras vinculadas a este cadastro.');
+  }
+  if(clinic&&state.selection){
+   const pick=text.match(/^(?:consulta )?([1-9]|[1-9][0-9])$/);
+   if(pick){const selection=state.selection;if(selection.expires<this.now()){delete state.selection;return save('A seleção expirou. Faça novamente o pedido.');}const id=selection.ids[Number(pick[1])-1],a=state.appointments?.find(e=>e.id===id);if(!a)return save('Escolha um dos números da lista.');state.appointment=a;picked=true;text=selection.message;delete state.selection;}
+   else if(/^(nao|desistir|cancelar alteracao)$/.test(text)){delete state.selection;return save('Seleção descartada. Nenhum evento foi alterado.');}
+   else delete state.selection;
+  }
   if(/^(minha consulta|qual (?:e )?(?:a )?minha consulta|ver consulta|o que voce (?:tem registrado|lembra) sobre mim|quais (?:sao )?(?:os )?meus dados)$/.test(text)&&state.appointment){
-   await this.calendar.ready();const actual=await this.calendar.get(state.appointment.id);
+   await this.calendar.ready();const actual=await get(state.appointment);
    if(!actual)return save('O evento não está mais disponível no Google Calendar. Solicite atendimento humano.');
    state.appointment=actual;return save('Consulta registrada na agenda de demonstração: '+label(actual)+'. Evento: '+actual.id+'.');
   }
@@ -75,68 +104,89 @@ export class BookingEngine {
    if(p.expires<this.now()){delete state.proposal;return save('A proposta expirou. Informe novamente a data e o horário para consultar a agenda.');}
    await this.calendar.ready();
    if(p.draft.kind!=='create'){
-    const current=await this.calendar.get(p.target.id);
+    const current=await get(p.target);
     if(!current||current.etag!==p.draft.base?.etag){delete state.proposal;delete state.draft;return save('A consulta foi alterada fora desta conversa. Consulte “minha consulta” e solicite a alteração novamente.');}
    }
-   if(!allowedTime(p.target.start,this.now())){delete state.proposal;return save('Esse horário não atende mais às regras. Escolha outro horário.');}
-   if(p.draft.kind!=='reason'&&(await this.calendar.occupied(p.target.start,p.target.end,p.draft.kind==='move'?p.target.id:undefined)).length){delete state.proposal;return save('Esse horário ficou ocupado. Nenhuma alteração foi feita. Escolha outro horário.');}
+   if(p.draft.kind==='cancel'){
+    if(!this.calendar.remove)throw new AppError('booking_cancel_unavailable',503);
+    state.operation=p;await this.storage.put(key,state);await this.storage.put('booking-operation:'+owner,p);
+    try{await this.calendar.remove(p.target.id,p.draft.base!.etag,p.target.professional);}
+    catch(e){if(e instanceof AppError&&['booking_conflict','calendar_permission_denied'].includes(e.code)){delete state.operation;delete state.proposal;delete state.draft;await this.storage.delete('booking-operation:'+owner);await this.storage.put(key,state);}throw e;}
+    state.appointments=(state.appointments??[]).filter(a=>a.id!==p.target.id);delete state.appointment;delete state.operation;delete state.proposal;delete state.draft;clearJournal=true;
+    return save('Consulta cancelada: '+describe(p.target)+'.');
+   }
+   if(!rules(p.target.start)){delete state.proposal;return save('Esse horário não atende mais às regras. Escolha outro horário.');}
+   if(p.draft.kind!=='reason'&&(await this.calendar.occupied(p.target.start,p.target.end,p.draft.kind==='move'?p.target.id:undefined,p.target.professional)).length){delete state.proposal;return save('Esse horário ficou ocupado. Nenhuma alteração foi feita. Escolha outro horário.');}
    // Durable intent precedes the external side effect. Google event ID/operation handles recovery.
-   state.operation=p;await this.storage.put(key,state);
+   state.operation=p;await this.storage.put(key,state);if(clinic)await this.storage.put('booking-operation:'+owner,p);
    try{return await complete(p,await this.calendar.write(p.target,owner,p.draft.kind==='create',p.draft.base?.etag));}
    catch(error){
-    if(error instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_scope_required'].includes(error.code)){delete state.operation;delete state.proposal;delete state.draft;await this.storage.put(key,state);}
+    if(error instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_scope_required'].includes(error.code)){delete state.operation;delete state.proposal;delete state.draft;await this.storage.put(key,state);if(clinic)await this.storage.delete('booking-operation:'+owner);}
     throw error;
    }
   }
   const create=text.match(/^(?:(?:eu )?(?:quero|gostaria de|preciso|podemos|conseguimos) )?(?:marcar|agendar)(?: uma)? consulta(?: (?:de |com )?(.+?))?(?: (?:para|pra) (.+))?$/);
   const reason=text.match(/^(?:(?:eu )?(?:quero|gostaria de) )?(?:mudar|alterar|trocar)(?: o)? (?:motivo|objetivo|servico|especialidade)(?: da (?:minha )?consulta)?(?: de .+?)? para (.+)$/);
   const move=text.match(/^(?:(?:eu )?(?:quero|gostaria de) )?(?:remarcar(?: a (?:minha )?consulta)?|mudar a data(?: da (?:minha )?consulta)?)(?: (?:para|pra) (.+))?$/);
-  if(create||reason||move){
+  const cancel=clinic&&/^(?:(?:eu )?(?:quero|gostaria de) )?(?:cancelar|desmarcar)(?: a| minha| a minha)? consulta$/.test(text);
+  if(create||reason||move||cancel){
    await this.calendar.ready();delete state.proposal;
+   if(clinic&&!picked)delete state.appointment;
    if(create){
-    if(state.appointment)return save('Já existe uma consulta nesta conversa. Use “minha consulta”, “alterar o motivo para …” ou “remarcar para …”.');
-    const requested=create[1]?service(create[1]):undefined;
-    if(create[1]&&!requested)return save('Na agenda de demonstração, os motivos disponíveis são: '+bookingServices.join(', ')+'. Faça um pedido de cada vez.');
+    if(clinic&&(state.appointments??[]).filter(a=>Date.parse(a.end)>this.now()).length>=20)return save('Este cadastro atingiu o limite de 20 consultas futuras no simulador. Solicite atendimento humano para conferir.');
+    if(!clinic&&state.appointment)return save('Já existe uma consulta nesta conversa. Use “minha consulta”, “alterar o motivo para …” ou “remarcar para …”.');
+    const requested=create[1]?chooseService(create[1]):undefined;
+    if(create[1]&&!requested)return save('Na agenda de demonstração, os motivos disponíveis são: '+services.join(', ')+'. Faça um pedido de cada vez.');
     const time=create[2]?appointmentTime(create[2],this.now()):null;
-    state.draft={kind:'create',name:memory.name,service:requested,start:time?.start,day:time?.day};
+    state.draft={kind:'create',professional:clinic?.professionals.length===1?clinic.professionals[0]!.id:undefined,name:memory.name,service:requested,start:time?.start,day:time?.day};
    }else{
+    if(clinic&&!state.appointment){
+     const candidates:Appointment[]=[];for(const a of state.appointments??[]){const actual=await get(a);if(actual&&Date.parse(actual.end)>this.now())candidates.push(actual);}
+     state.appointments=candidates;
+     if(candidates.length>1){state.selection={message:text,ids:candidates.map(a=>a.id),expires:this.now()+10*minute};return save('Qual consulta deseja alterar? '+candidates.map((a,i)=>(i+1)+'. '+describe(a)).join('; ')+'. Responda apenas o número.');}
+     state.appointment=candidates[0];
+    }
     if(!state.appointment)return save('Não há consulta vinculada a esta conversa. Faça o agendamento nesta mesma conversa primeiro.');
-    const current=await this.calendar.get(state.appointment.id);
+    const current=await get(state.appointment);
     if(!current)return save('A consulta não foi encontrada no Google. Solicite atendimento humano.');
     state.appointment=current;
-    if(reason){const requested=service(reason[1]!);if(!requested)return save('Escolha um único motivo: '+bookingServices.join(', ')+'. A data será preservada.');state.draft={kind:'reason',name:current.name,service:requested,start:current.start,base:current};}
-    else state.draft={kind:'move',name:current.name,service:current.service,start:move![1]?appointmentTime(move![1]!,this.now())?.start:undefined,base:current};
+    if(cancel){const target={...current,operation:randomUUID()};state.proposal={id:target.operation,expires:this.now()+10*minute,draft:{kind:'cancel',base:current},target};delete state.draft;return save('Cancelar '+describe(current)+'? Responda “confirmo” para cancelar ou “não” para manter.');}
+    if(reason){const requested=chooseService(reason[1]!);if(!requested)return save('Escolha um único motivo: '+services.join(', ')+'. A data será preservada.');state.draft={kind:'reason',professional:current.professional,name:current.name,service:requested,start:current.start,base:current};}
+    else state.draft={kind:'move',professional:current.professional,name:current.name,service:current.service,start:move![1]?appointmentTime(move![1]!,this.now())?.start:undefined,day:move![1]?appointmentTime(move![1]!,this.now())?.day:undefined,base:current};
    }
   }else if(state.draft){
    const name=input.message.trim().match(/^(?:meu nome [ée]|me chamo)\s+([\p{L}][\p{L} .'’-]{1,79})[.!]?$/iu)?.[1];
    const clock=text.match(/^(?:as? )?([01]?\d|2[0-3])(?:h([0-5]\d)?|:([0-5]\d))$/);
-   const chosen=service(text),time=appointmentTime(text,this.now());
-   if(name&&state.draft.kind==='create')state.draft.name=name;
+   const chosen=chooseService(text),time=appointmentTime(text,this.now());
+   const professional=clinic?.professionals.find(p=>norm(p.name)===text||p.id===text||norm('profissional '+p.id)===text);
+   if(professional&&state.draft.kind==='create')state.draft.professional=professional.id;
+   else if(name&&state.draft.kind==='create'){if(clinic)return save('O agendamento usa o nome do cadastro vinculado. Para corrigir esse cadastro, solicite atendimento humano.');state.draft.name=name;}
    else if(chosen&&state.draft.kind==='create')state.draft.service=chosen;
    else if(time&&state.draft.kind!=='reason'){state.draft.start=time.start;state.draft.day=time.day;}
-   else if(clock&&state.draft.start&&state.draft.kind!=='reason')state.draft.start=dayText(new Date(state.draft.start))+'T'+clock[1]!.padStart(2,'0')+':'+(clock[2]??clock[3]??'00')+':00-03:00';
+   else if(clock&&(state.draft.start||state.draft.day)&&state.draft.kind!=='reason')state.draft.start=(state.draft.day??dayText(new Date(state.draft.start!)))+'T'+clock[1]!.padStart(2,'0')+':'+(clock[2]??clock[3]??'00')+':00-03:00';
    else if(!time)return null;
    delete state.proposal;
   }else return null;
   const d=state.draft!;
+  if(clinic&&!d.professional)return save('Qual profissional? '+clinic.professionals.map(p=>p.id+' — '+p.name).join('; ')+'. Responda com o identificador do profissional.');
   if(!d.name)return save('Para a consulta de demonstração, informe “Meu nome é …”.');
-  if(!d.service)return save('Qual o motivo? '+bookingServices.join(', ')+'.');
+  if(!d.service)return save('Qual o motivo? '+services.join(', ')+'.');
   if(!d.start){
    const requested=appointmentTime(create?.[2]??move?.[1]??d.day??text,this.now());
    if(requested&&!requested.start){
     const min=requested.day+'T00:00:00-03:00',max=new Date(Date.parse(min)+86400000).toISOString();
     if(Date.parse(min)>this.now()+90*86400000||Date.parse(max)<this.now())return save('Escolha uma data futura, até 90 dias.');
-    const busy=await this.calendar.occupied(min,max,d.kind==='move'?d.base?.id:undefined),options:string[]=[];
-    for(let h=8;h<18;h++)for(const m of ['00','30']){const start=requested.day+'T'+String(h).padStart(2,'0')+':'+m+':00-03:00',a=Date.parse(start);if(allowedTime(start,this.now())&&!busy.some(b=>Date.parse(b.start)<a+30*minute&&Date.parse(b.end)>a))options.push(requested.day+' às '+String(h).padStart(2,'0')+':'+m);}
+    const busy=await this.calendar.occupied(min,max,d.kind==='move'?d.base?.id:undefined,d.professional),options:string[]=[];
+    for(let h=0;h<24;h++)for(const m of ['00','30']){const start=requested.day+'T'+String(h).padStart(2,'0')+':'+m+':00-03:00',a=Date.parse(start);if(rules(start)&&!busy.some(b=>Date.parse(b.start)<a+30*minute&&Date.parse(b.end)>a))options.push(requested.day+' às '+String(h).padStart(2,'0')+':'+m);}
     return save(options.length?'Horários disponíveis agora: '+options.slice(0,6).join('; ')+'. Responda com a data e o horário desejados. Ainda não há reserva.':'Não há horários disponíveis nessa data dentro do expediente. Escolha outro dia.');
    }
    return save('Informe data e horário: por exemplo, “2026-10-05 às 15h” ou “amanhã às 15h”. Para consultar opções, informe apenas a data.');
   }
-  if(!allowedTime(d.start,this.now())){delete d.start;return save('Escolha segunda a sexta, entre 08h e 17h30, em intervalos de 30 minutos, com antecedência mínima de 30 minutos e até 90 dias. Fuso: São Paulo.');}
-  const target:Appointment={id:d.base?.id??createHash('sha256').update(owner+':'+input.request_id).digest('hex'),name:d.name,service:d.service,start:d.start,end:new Date(Date.parse(d.start)+30*minute).toISOString(),etag:d.base?.etag??'',operation:randomUUID()};
-  if(d.kind!=='reason'&&(await this.calendar.occupied(target.start,target.end,d.kind==='move'?target.id:undefined)).length){delete d.start;return save('Esse horário está ocupado. Escolha outro dia ou horário. Nenhuma reserva foi feita.');}
+  if(!rules(d.start)){delete d.start;return save(clinic?'Escolha um horário dentro do expediente cadastrado, em intervalos de 30 minutos, com antecedência mínima de 30 minutos e até 90 dias. Consulte “qual o horário de funcionamento?”. Fuso: São Paulo.':'Escolha segunda a sexta, entre 08h e 17h30, em intervalos de 30 minutos, com antecedência mínima de 30 minutos e até 90 dias. Fuso: São Paulo.');}
+  const target:Appointment={professional:d.professional,id:d.base?.id??createHash('sha256').update(owner+':'+input.request_id).digest('hex'),name:d.name,service:d.service,start:d.start,end:new Date(Date.parse(d.start)+30*minute).toISOString(),etag:d.base?.etag??'',operation:randomUUID()};
+  if(d.kind!=='reason'&&(await this.calendar.occupied(target.start,target.end,d.kind==='move'?target.id:undefined,target.professional)).length){delete d.start;return save('Esse horário está ocupado. Escolha outro dia ou horário. Nenhuma reserva foi feita.');}
   const p:Proposal={id:target.operation,expires:this.now()+10*minute,draft:structuredClone(d),target};state.proposal=p;
   const detail=d.kind==='create'?'Criar consulta para '+d.name:d.kind==='reason'?'Alterar apenas o motivo de '+d.base!.service+' para '+d.service:'Remarcar de '+label(d.base!)+' para o novo horário';
-  return save(detail+': '+label(target)+'. Agenda DR ELON MUSK, demonstração. Responda “confirmo” para executar ou “não” para descartar. Proposta válida por 10 minutos.');
+  return save(detail+': '+describe(target)+'. Agenda de demonstração. Responda “confirmo” para executar ou “não” para descartar. Proposta válida por 10 minutos.');
  }
 }

@@ -1,3 +1,4 @@
+import type {Patient} from './secretary.ts';
 import type {PlaygroundSnapshot} from './playground.ts';
 import {readMemory} from './memory.ts';
 import type {Memory} from './memory.ts';
@@ -5,18 +6,19 @@ import {AppError} from './core.ts';
 import type {Input,Repository,Start} from './core.ts';
 export class SupabaseRepository implements Repository {
   booking?:Repository['booking'];
+  playgroundSecretary=false;
   constructor(private config:{url:string;key:string;organization:string;agent:string},private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
   async rpc(name:string,body:Record<string,unknown>):Promise<any>{
     let response:Response;
     try {response=await this.transport(this.config.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:this.config.key,Authorization:'Bearer '+this.config.key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('database_unreachable',503);}
     if(!response.ok){
       const data=await response.json().catch(()=>({})) as {message?:string};
-      if(['conversation_busy','request_conflict'].includes(data.message??'')) throw new AppError(data.message!,409);
+      if(['conversation_busy','request_conflict','conversation_not_found','pause_required'].includes(data.message??'')) throw new AppError(data.message!,409);
       throw new AppError('database_failed',503);
     }
     return response.status===204?null:response.json();
   }
-  begin(input:Input):Promise<Start>{return this.rpc('agent_begin_v3',{p_org:this.config.organization,p_agent:this.config.agent,p_request:input.request_id,p_contact:input.contact,p_message:input.message});}
+  begin(input:Input):Promise<Start>{return this.rpc(this.playgroundSecretary?'agent_begin_v4':'agent_begin_v3',{p_org:this.config.organization,p_agent:this.config.agent,p_request:input.request_id,p_contact:input.contact,p_message:input.message});}
   async finish(run:string,reply:string,state:string,model:string,usage:Record<string,unknown>,memory:Memory={}){await this.rpc('agent_finish_v2',{p_org:this.config.organization,p_run:run,p_reply:reply,p_state:state,p_model:model,p_usage:usage,p_memory:memory});}
   async fail(run:string,code:string){await this.rpc('agent_fail',{p_org:this.config.organization,p_run:run,p_code:code});}
   private async select(table:string,params:Record<string,string>):Promise<any[]> {
@@ -25,6 +27,8 @@ export class SupabaseRepository implements Repository {
     if(!response.ok)throw new AppError('database_failed',503);
     return response.json();
   }
+  patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{return this.rpc('playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null});}
+  control(contact:string,request:string,action:string,content:string){return this.rpc('playground_control',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:contact,p_request:request,p_action:action,p_content:content});}
   async snapshot(contact:string):Promise<PlaygroundSnapshot> {
     // The web adapter supplies the signed-session namespace; no arbitrary JID lookup.
     if(!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(contact))throw new AppError('invalid_contact',400);
@@ -35,7 +39,8 @@ export class SupabaseRepository implements Repository {
     if(!conversations[0])return empty;
     const c=conversations[0];
     const runs=await this.select('agent_runs',{select:'id,request_id,input,reply,status,error_code,model,created_at',conversation_id:'eq.'+c.id,order:'created_at.desc,id.desc',limit:'40'});
-    return {state:c.state,memory:readMemory(c.memory),runs:runs.reverse()};
+    const actions=this.playgroundSecretary?await this.select('playground_actions',{select:'id,action,content,created_at',conversation_id:'eq.'+c.id,order:'created_at.desc',limit:'40'}):[];
+    return {state:c.state,memory:readMemory(c.memory),runs:runs.reverse(),actions:actions.reverse()};
   }
 
 }

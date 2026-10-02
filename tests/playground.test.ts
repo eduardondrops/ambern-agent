@@ -65,3 +65,14 @@ test('playground is opt-in; static shell contains no keys and has restrictive CS
  assert.ok(!playgroundHTML.includes(key));assert.equal(playgroundAsset('/missing'),null);
  new Script(playgroundJS);assert.ok(!playgroundJS.includes('innerHTML'));assert.ok(!playgroundJS.includes('localStorage'));
 });
+test('operator controls require session and origin, reject tenant injection and derive contact server-side',async()=>{
+ const calls:{contact:string;action:string;content:string}[]=[];
+ const repo:PlaygroundRepository={async begin(){throw Error();},async finish(){},async fail(){},async snapshot(){return {state:'active',memory:{},runs:[]};},async control(contact,_request,action,content){calls.push({contact,action,content});return {state:'handoff'};}};
+ const handler=createPlaygroundHandler(repo,{async complete(){throw Error();}},key),cookie=await login(handler);
+ const data={conversation_id:randomUUID(),request_id:randomUUID(),action:'pause',content:''};
+ assert.equal((await handler(request('/api/playground/control','POST',data))).status,401);
+ assert.equal((await handler(request('/api/playground/control','POST',data,cookie,'https://evil.test'))).status,403);
+ assert.equal((await handler(request('/api/playground/control','POST',{...data,contact:'whatsapp'},cookie))).status,400);
+ assert.equal((await handler(request('/api/playground/control','POST',data,cookie))).status,200);
+ assert.equal(calls.length,1);assert.match(calls[0]!.contact,/^web-/);assert.ok(calls[0]!.contact.endsWith(data.conversation_id));
+});
