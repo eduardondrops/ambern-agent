@@ -1,4 +1,4 @@
-# Ambern Agent — v0.9.0
+# Ambern Agent — v0.10.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -49,13 +49,13 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 ## Limites conhecidos
 
 - O classificador gratuito pode retornar formato inválido ou rate limit; resposta inválida é rejeitada e registrada, sem conteúdo inventado ao usuário.
-- Respostas controladas são intencionais nesta fase. Conversação livre, resumo de memória e ferramentas de agenda pertencem aos próximos marcos.
+- O playground usa diálogo contextual com ferramentas de agenda. O fluxo legado do WhatsApp continua com respostas controladas até a fase de ativação do novo agente.
 - Reconhecimento local de urgência é um conjunto inicial de palavras, não triagem clínica validada. Nenhuma operação clínica real está habilitada.
 - Histórico limita-se a 12 mensagens de execuções concluídas. Nome, especialidade e preferência ficam em memória estruturada; resumo livre ainda não existe.
 - Handoff pausa a conversa no banco; não notifica atendente externamente nem oferece painel ainda.
 - A API administrativa retorna HTTP 409 em conflito. O canal WhatsApp serializa mensagens por conversa com Durable Objects; ainda não há recuperação automática de execuções interrompidas.
 - Rate limit é local ao processo e compartilhado por token: 30 chamadas/minuto.
-- Sem retries automáticos do LLM. Provider OpenAI implementado, mas não testado com conta real.
+- No playground, retry único de interpretação para falha transitória; sem repetir limites de uso ou mutações. Provider OpenAI implementado, mas não testado com conta real.
 - Health indica processo vivo, não disponibilidade das integrações.
 
 Consulte `STATUS.md`, `PIPELINE.md`, `ROADMAP.md` e `DECISIONS.md`.
@@ -243,3 +243,11 @@ Cadastro fictício persistente, várias consultas por paciente, cancelamento con
 ## Conversa contextual (v0.9.0)
 
 O playground interpreta linguagem informal com o gateway de IA e o contexto da pergunta anterior. Campos e intenções são validados antes de chegar às ferramentas. Datas relativas são resolvidas no servidor, no fuso São Paulo. Pedidos ambíguos pedem esclarecimento; aprovação nunca vem apenas do classificador. Consulte docs/SECRETARY.md.
+
+## Diálogo com contexto e ferramentas — v0.10.0
+
+O playground preserva as últimas 12 mensagens originais, coleta vários dados na mesma fala e responde a dúvidas durante o cadastro. A agenda recebe ações e campos tipados diretamente: a IA já não precisa transformar uma conversa em comandos de texto. Redação de saudações, coleta e perguntas administrativas usa fatos controlados; horários, propostas e confirmações permanecem resultados das ferramentas. Datas são calculadas em São Paulo a partir de expressões da mensagem.
+
+`PLAYGROUND_LLM_MODEL` seleciona o modelo OpenRouter só deste canal. A versão fixa `dots-studio/dots-3-note-preview:free`, sem modificar o modelo legado do WhatsApp. Continua sujeito à disponibilidade e aos limites do serviço gratuito. Não há migração de banco nem necessidade de reconectar uma autorização Google válida.
+
+No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configurado serve como fallback nativo do OpenRouter na mesma requisição. A configuração versionada usa apenas modelos gratuitos. Não há repetição local de 429 nem troca automática para modelo pago.

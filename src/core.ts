@@ -7,11 +7,12 @@ export class AppError extends Error {
 }
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 export type Completion = { text: string; model: string; usage: Record<string, unknown> };
-export interface Provider { complete(messages: Message[]): Promise<Completion> }
+export type CompletionOptions={schema?:Record<string,unknown>;schemaName?:string};
+export interface Provider { complete(messages: Message[],options?:CompletionOptions): Promise<Completion> }
 export type Start = { status: string; run_id: string; reply?: string; ai_enabled?: boolean; facts?: unknown; history?: Message[]; memory?: Memory; catalog?: unknown; control_version?:number };
 export interface Repository {
   playgroundSecretary?:boolean;
-  booking?(input:Input,memory:Memory,controlVersion?:number):Promise<BookingReply|null>;
+  booking?(input:Input,memory:Memory,controlVersion?:number,history?:Message[]):Promise<BookingReply|null>;
   begin(input: Input): Promise<Start>;
   finish(run: string, reply: string, state: string, model: string, usage: Record<string, unknown>, memory?: Memory): Promise<void>;
   fail(run: string, code: string): Promise<void>;
@@ -44,8 +45,8 @@ export async function respond(input: Input, repo: Repository, provider: Provider
       await repo.finish(start.run_id,reply,'handoff','policy',{},memory);
       return {run_id:start.run_id,reply,state:'handoff'};
     }
-    const booking=await repo.booking?.(input,memory,start.control_version??0);
-    if(booking){await repo.finish(start.run_id,booking.reply,booking.state??'active','secretary-tools-v2',{},booking.memory??memory);return {run_id:start.run_id,reply:booking.reply,state:booking.state??'active'};}
+    const booking=await repo.booking?.(input,memory,start.control_version??0,start.history);
+    if(booking){await repo.finish(start.run_id,booking.reply,booking.state??'active','secretary-tools-v3',{},booking.memory??memory);return {run_id:start.run_id,reply:booking.reply,state:booking.state??'active'};}
     const facts=(start.facts??{}) as Record<string,unknown>;
     const clinic=readCatalog(start.catalog);
     if(start.catalog!=null&&!clinic)throw new AppError('invalid_catalog',503);

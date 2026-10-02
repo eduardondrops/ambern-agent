@@ -37,8 +37,8 @@ export function configuredServices(env: Env,playground=false) {
   };
   const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
   services.repo.playgroundSecretary=playground&&env.ENABLE_PLAYGROUND_SECRETARY==='true';
-  if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory,controlVersion)=>{
-   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input,memory,playground:services.repo.playgroundSecretary,control_version:controlVersion})}));
+  if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory,controlVersion,history)=>{
+   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input,memory,playground:services.repo.playgroundSecretary,control_version:controlVersion,history})}));
    const data=await r.json() as any;if(!r.ok)throw new AppError(data.error??'calendar_failed',r.status);return data;
   };
   return services;
@@ -67,7 +67,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.9.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.10.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {

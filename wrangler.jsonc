@@ -12,6 +12,7 @@
     "ENABLE_CALENDAR_BOOKING": "true",
     "ENABLE_PLAYGROUND_SECRETARY": "true",
     "OPENROUTER_MODEL": "openrouter/free",
+    "PLAYGROUND_LLM_MODEL": "dots-studio/dots-3-note-preview:free",
     "SUPABASE_URL": "https://idndhjhqfnwdavqzpxjx.supabase.co",
     "ORGANIZATION_ID": "b1edfd92-44dc-41e2-a3d7-5b435856714b",
     "AGENT_ID": "668eb6cb-20d5-420c-9666-cfe3d3b49263",

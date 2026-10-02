@@ -1,9 +1,9 @@
 import {clinicConfig} from './clinic-config.ts';
 import {ChatProvider} from './provider.ts';
-import {Secretary} from './secretary.ts';
+import {ConversationalSecretary} from './conversation.ts';
 import {SupabaseRepository} from './repository.ts';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
-import {AppError,parseInput} from './core.ts';
+import {AppError,parseInput,type Message} from './core.ts';
 import {readMemory} from './memory.ts';
 import {BookingEngine,type Appointment} from './booking.ts';
 import {createHash} from 'node:crypto';
@@ -123,8 +123,9 @@ export class GoogleCalendarConnection {
     };
     if(clinic){
      const patients=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);
-     const secretary=new Secretary(this.ctx.storage,patients,clinic,scope,{provider:new ChatProvider({timeoutMs:15000,provider:this.env.LLM_PROVIDER==='openai'?'openai':'openrouter',key:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_API_KEY:this.env.OPENROUTER_API_KEY)!,model:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_MODEL:this.env.OPENROUTER_MODEL)!},this.transport),context:(patient,contact)=>makeEngine('patient-'+patient.id).context(contact),invalidate:(patient,contact)=>makeEngine('patient-'+patient.id).reset(contact,true)});
-     return json(await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,async(patient,message,memory,reset)=>{const engine=makeEngine('patient-'+patient.id);if(reset)await engine.reset(input.contact);return engine.handle(message,memory);}));
+     const provider=new ChatProvider({timeoutMs:15000,fallbackModel:this.env.LLM_PROVIDER!=='openai'&&this.env.PLAYGROUND_LLM_MODEL?this.env.OPENROUTER_MODEL:undefined,provider:this.env.LLM_PROVIDER==='openai'?'openai':'openrouter',key:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_API_KEY:this.env.OPENROUTER_API_KEY)!,model:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_MODEL:(this.env.PLAYGROUND_LLM_MODEL??this.env.OPENROUTER_MODEL))!},this.transport);
+     const secretary=new ConversationalSecretary(this.ctx.storage,patients,clinic,scope,provider,patient=>makeEngine('patient-'+patient.id));
+     return json(await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]));
     }
     return json(await makeEngine(input.contact).handle(input,readMemory(body.memory)));
    }

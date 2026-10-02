@@ -26,7 +26,23 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
  if(url.pathname.endsWith('/agent_finish_v2'))return new Response(null,{status:204});
  if(url.pathname.endsWith('/contacts'))return Response.json([]);
  }
- if(url.hostname==='openrouter.ai'){modelCalls++;const b=await req.json(),message=b.messages.at(-1).content;const date=message.match(/\d{4}-\d{2}-\d{2}/)?.[0];const decision=message.startsWith('qria')?{intent:'book',service:'Dermatologia',date,time:'15h'}:message.startsWith('não consigo')?{intent:'move',date,time:'16h'}:message.startsWith('tira')?{intent:'cancel'}:{intent:'greeting'};return Response.json({choices:[{message:{content:JSON.stringify(decision)}}]});}
+ if(url.hostname==='openrouter.ai'){
+  modelCalls++;const b=await req.json(),last=b.messages.at(-1);
+  let decision;
+  if(last.role==='system')decision={reply:JSON.parse(last.content).base};
+  else {
+   const message=last.content,text=message.toLowerCase(),date=message.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+   decision=text.includes('agendar consulta')||text.startsWith('qria')?{intent:'book',service:text.includes('retorno')?'Retorno de cirurgia':'Dermatologia',date,time:'15h'}:
+    text.startsWith('mudar o objetivo')?{intent:'reason',service:'Retorno de cirurgia'}:
+    text.startsWith('remarcar')||text.startsWith('não consigo')?{intent:'move',date,time:'16h'}:
+    text.startsWith('cancelar consulta')||text.startsWith('tira')?{intent:'cancel'}:
+    text==='minhas consultas'?{intent:'list'}:
+    text.startsWith('meu nome')?{intent:'answer',name:'Eduardo'}:
+    ['principal','segundo'].includes(text)?{intent:'answer',professional:text}:{intent:'greeting'};
+   for(const k of ['service','insurance','professional','period'])if(decision[k]!==undefined)decision[k+'_text']=message;
+  }
+  return Response.json({choices:[{message:{content:JSON.stringify(decision)}}]});
+ }
  throw Error('Unexpected upstream: web must not depend on Evolution');
 }}));
 const send=(path,method='GET',body,cookie)=>mf.dispatchFetch(origin+path,{method,redirect:'manual',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -42,14 +58,14 @@ try{
  assert.equal(done.status,303);assert.equal(done.headers.get('location'),origin+'/playground?calendar=connected');assert.match(done.headers.get('set-cookie'),/Max-Age=0/);
  const status=await send('/api/calendar/status','GET',undefined,cookie);assert.equal((await status.json()).connected,true);
  const id=randomUUID();const reply=await send('/api/playground/messages','POST',{conversation_id:id,request_id:randomUUID(),message:'Olá'},cookie);assert.equal(reply.status,200,await reply.clone().text());assert.match((await reply.json()).reply,/Olá/);
- assert.equal(modelCalls,0);assert.equal((await send('/api/playground/conversations/'+id,'GET',undefined,cookie)).status,200);
+ assert.ok(modelCalls>0);assert.equal((await send('/api/playground/conversations/'+id,'GET',undefined,cookie)).status,200);
  const next=new Date(Date.now()+86400000);while([0,6].includes(next.getUTCDay()))next.setUTCDate(next.getUTCDate()+1);const day=next.toISOString().slice(0,10);
  const following=new Date(next.getTime()+86400000);while([0,6].includes(following.getUTCDay()))following.setUTCDate(following.getUTCDate()+1);const later=following.toISOString().slice(0,10);
  const chat=async message=>{const r=await send('/api/playground/messages','POST',{conversation_id:id,request_id:randomUUID(),message},cookie);assert.equal(r.status,200,await r.clone().text());return (await r.json()).reply;};
  assert.match(await chat((natural?'qria uma cnsulta de pele pra ':'Agendar consulta de Dermatologia para ')+day+' às 15h'),/telefone/);
- assert.match(await chat('11999990001'),/nome/);assert.match(await chat('Meu nome é Eduardo'),/convênio/);assert.match(await chat('não'),multi?/Qual profissional/:/confirm/);if(multi)assert.match(await chat('principal'),/confirm/);assert.equal(eventWrites,0);
+ assert.match(await chat('11999990001'),/chama/);assert.match(await chat('Meu nome é Eduardo'),/convênio/);assert.match(await chat('não'),multi?/Qual profissional/:/confirm/);if(multi)assert.match(await chat('principal'),/confirm/);assert.equal(eventWrites,0);
  assert.match(await chat('confirmo'),/confirmada/);const original=[...events.values()][0];
- assert.match(await chat('Mudar o objetivo de dermatologia para retorno de cirurgia'),/Alterar apenas/);await chat('confirmo');
+ assert.match(await chat('Mudar o objetivo de dermatologia para retorno de cirurgia'),/alterar apenas/i);await chat('confirmo');
  assert.equal(events.get(original.id).start.dateTime,original.start.dateTime);assert.match(events.get(original.id).summary,/Retorno de cirurgia/);
  await chat((natural?'não consigo nessa data, troca para ':'Remarcar para ')+later+' às 16h');await chat('confirmo');
  assert.equal(events.size,1);assert.equal(eventWrites,3);assert.match(events.get(original.id).start.dateTime,new RegExp(later+'T16:00'));assert.match(events.get(original.id).summary,/Retorno de cirurgia/);
@@ -58,7 +74,7 @@ try{
  const other=async message=>{const r=await send('/api/playground/messages','POST',{conversation_id:second,request_id:randomUUID(),message},cookie);assert.equal(r.status,200,await r.clone().text());return (await r.json()).reply;};
  assert.match(await other('minhas consultas'),/telefone/);assert.match(await other('11999990001'),/Encontrei/);assert.match(await other('sim'),/Retorno de cirurgia/);
  assert.match(await other(natural?'tira minha consulta da agenda':'cancelar consulta'),/confirm/);assert.match(await other('confirmo'),/cancelada/);assert.equal(events.size,0);assert.equal(deletes,1);
- assert.match(await other('confirmo'),/Não há uma proposta/);assert.equal(deletes,1);assert.equal(modelCalls,natural?3:0);
+ assert.match(await other('confirmo'),/Não há uma proposta/);assert.equal(deletes,1);assert.ok(modelCalls>0);
  if(multi){
   await other('Agendar consulta de Dermatologia para '+day+' às 15h');await other('principal');await other('confirmo');
   await other('Agendar consulta de Dermatologia para '+day+' às 15h');await other('segundo');await other('confirmo');

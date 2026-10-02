@@ -1,4 +1,4 @@
-# Secretária administrativa — playground v0.9
+# Secretária administrativa — playground v0.10
 
 A Ambern configura e mantém a secretária; o profissional não administra o sistema.
 Este ciclo é um simulador administrativo autenticado, com pacientes fictícios.
@@ -22,7 +22,7 @@ continua sendo o servidor básico; para esta versão use Cloudflare/workerd.
 - Respostas administrativas controladas, sem diagnósticos ou instruções clínicas.
   Pedidos clínicos reconhecidos pausam o atendimento. As palavras locais não constituem
   triagem clínica e não garantem detectar todo conteúdo clínico; os demais pedidos
-  não reconhecidos recebem orientação administrativa, sem geração livre pelo modelo.
+  não reconhecidos recebem orientação administrativa, com interpretação contextual e encaminhamento humano quando necessário.
 
 ## Roteiro de teste
 
@@ -131,8 +131,19 @@ não substitui consentimento OAuth. Rascunhos são preservados após falha de ac
 
 A compreensão depende da disponibilidade do provedor. Há no máximo uma repetição
 para falha transitória de interpretação, com 15 segundos por chamada; não há retry
-automático de operações de agenda ou de limite de uso. Respostas ao paciente ainda
-são controladas pelo sistema. RAG permanece para a próxima etapa.
+automático de operações de agenda ou de limite de uso. Propostas e resultados da agenda são renderizados pelo sistema; saudações, coleta e dúvidas administrativas têm redação contextual a partir de fatos fornecidos pelo servidor. RAG permanece para a próxima etapa.
 
 Teste opt-in de IA real: após build, `node --env-file=.env scripts/check-dialogue-provider.mjs`.
 Usa frases fictícias e o provedor configurado; não chama banco, agenda ou WhatsApp.
+
+## Mudança estrutural da conversa — v0.10
+
+A IA recebe as últimas 12 mensagens originais, não só a pergunta anterior. O cadastro conserva todos os campos informados, independentemente da ordem: nome, telefone, convênio, motivo, profissional, dia, hora ou período. Uma dúvida sobre expediente, profissionais ou uma FAQ cadastrada não apaga o pedido. Não há RAG nem treinamento dos pesos nesta versão.
+
+O playground usa `PLAYGROUND_LLM_MODEL=dots-studio/dots-3-note-preview:free`. A requisição exige suporte a JSON Schema no provedor. Dados sem evidência atual não sobrescrevem os anteriores. Datas relativas são resolvidas no servidor; uma referência como “o segundo horário” só aponta para opções efetivamente consultadas. Respostas e indicações do modelo continuam sujeitas a erro; a confirmação explícita do resumo permanece obrigatória.
+
+Saudações e coleta são redigidas com contexto e podem voltar à resposta-base se o provedor falhar. Essas respostas não executam ações nem informam sucesso de agendamento. O BookingEngine recebe um comando estruturado, consulta disponibilidade e produz o resumo/resultado sem geração livre. Atualização de motivo e remarcação de consulta confirmada continuam ações separadas.
+
+Teste opt-in completo: `PLAYGROUND_LLM_MODEL=dots-studio/dots-3-note-preview:free node --env-file=.env scripts/check-conversation-provider.mjs`. O modelo é real; pacientes e agenda vivem só em memória. Esse teste não cria eventos Google nem envia WhatsApp. Use `DEBUG_DIALOGUE=1` apenas com as mensagens fictícias desse script, nunca como logging de pacientes.
+
+No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configurado serve como fallback nativo do OpenRouter na mesma requisição. A configuração versionada usa apenas modelos gratuitos. Não há repetição local de 429 nem troca automática para modelo pago.

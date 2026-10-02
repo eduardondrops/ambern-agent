@@ -8,12 +8,17 @@ const min=60000;
 const dateAt=(now:number)=>new Date(now-180*min).toISOString().slice(0,10);
 const addDays=(day:string,n:number)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function naturalDate(value:string,now:number):string|null {
- const text=normalize(value).replace(/^(?:no dia|dia|na|no|para|pra)\s+/,''),today=dateAt(now);
+ const text=normalize(value).replace(/^(?:no dia|dia|na|no|para|pra)\s+/,'').replace(/\s+(?:a|de|da|pela|no fim da|no comeco da) (?:manha|tarde|noite)$/,''),today=dateAt(now);
  if(text==='hoje')return today;if(/^(amanha|amanhã)$/.test(text))return addDays(today,1);
  if(/^(depois de amanha|depois d[ae] amanha)$/.test(text))return addDays(today,2);
  const weekdays=['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
  const week=text.replace(/-feira/g,'').match(/^(?:(proxim[ao]|n[ae] proxima|ness[ae]|est[ae]) )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?: (que vem|da semana que vem))?$/);
- if(week){const day=new Date(today+'T12:00:00Z').getUTCDay();let diff=(weekdays.indexOf(week[2]!)-day+7)%7;if(!diff)diff=7;return addDays(today,diff);}
+ if(week){const day=new Date(today+'T12:00:00Z').getUTCDay();let diff=(weekdays.indexOf(week[2]!)-day+7)%7;if(week[3]==='da semana que vem')diff=7-((day+6)%7)+(weekdays.indexOf(week[2]!)+6)%7;else if(!diff)diff=7;return addDays(today,diff);}
+ const dayOnly=text.match(/^(\d{1,2})$/);
+ if(dayOnly){if(Number(dayOnly[1])<1||Number(dayOnly[1])>31)return null;let d=today.slice(0,8)+dayOnly[1]!.padStart(2,'0');if(d<today){const next=new Date(today+'T12:00:00Z');next.setUTCDate(1);next.setUTCMonth(next.getUTCMonth()+1);d=next.toISOString().slice(0,8)+dayOnly[1]!.padStart(2,'0');}return new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d?d:null;}
+ const months=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+ const named=text.match(/^(\d{1,2}) (?:de )?([a-z]+)(?: (?:de )?(\d{4}))?$/);
+ if(named&&months.includes(named[2]!)){const d=(named[3]??today.slice(0,4))+'-'+String(months.indexOf(named[2]!)+1).padStart(2,'0')+'-'+named[1]!.padStart(2,'0');return naturalDate(d,now);}
  let d=text;
  if(/^\d{1,2}\/\d{1,2}(?:\/\d{4})?$/.test(text)){const [day,month,year]=text.split('/');d=(year??today.slice(0,4))+'-'+month!.padStart(2,'0')+'-'+day!.padStart(2,'0');if(!year&&d<today)d=String(Number(today.slice(0,4))+1)+d.slice(4);}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d))||new Date(d+'T12:00:00Z').toISOString().slice(0,10)!==d)return null;
@@ -31,7 +36,7 @@ export function naturalTime(value:string):string|null {
 }
 const yes=/^(sim(?:[, ]+(?:pode (?:ser|marcar|agendar|confirmar|cancelar)|confirmo))?|confirmo|confirmar|pode confirmar|pode (?:marcar|agendar|cancelar)|pode ser|fechado|isso mesmo|isso|isso ai|sou eu(?: mesmo)?|correto|ta bom|tudo bem|ok|combinado)$/;
 const no=/^(nao(?:[, ]+(?:obrigad[oa]|confirmo|quero))?|desistir|deixa pra la|melhor nao|cancelar alteracao)$/;
-export function affirmative(message:string){return yes.test(normalize(message));}
+export function affirmative(message:string){const text=normalize(message).replace(/[,;]+/g,' ').replace(/\s+/g,' ').replace(/^(?:por favor |obrigad[oa] |claro |sim claro )/,'').replace(/ (?:por favor|obrigad[oa]|pra mim|para mim)$/,'').replace(/ (?:por favor|obrigad[oa])$/,'');return /^(confirmado|pode fechar|beleza|certo|perfeito|ta certo|esta certo|sim isso mesmo|isso pode confirmar)$/.test(text)||yes.test(text)||/^(?:sim )?pode (?:confirmar|agendar|marcar|cancelar)(?: sim)?$/.test(text);}
 const clarify=(c:DialogueContext):Interpretation=>({...c.proposal?{clearProposal:true}:{},reply:c.stage==='phone'?'Pode me informar seu telefone com DDD?':c.stage==='name'?'Como você se chama?':c.stage==='insurance'?'Você tem convênio ou o atendimento será particular?':c.stage==='identity'?'Esse cadastro é seu?':c.selection?'Qual das consultas da lista você quer alterar? Pode indicar o número.':c.proposal?'Antes de confirmar, preciso entender o que você quer ajustar: o dia, o horário ou o motivo? Vou preparar um novo resumo para você conferir.':c.draft&&!c.draft.service?'Qual atendimento você procura? Temos '+c.clinic.services.join(', ')+'.':c.draft?'Para qual dia e horário você gostaria? Também posso consultar os horários de um dia.':'Você quer marcar uma consulta, mudar uma que já está agendada ou cancelar?'});
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 export async function interpretMessage(message:string,c:DialogueContext,provider?:Provider,now=Date.now()):Promise<Interpretation>{

@@ -1,4 +1,14 @@
-# Status — v0.9.0 — 02/10/2026
+# Status — v0.10.0 — 02/10/2026
+
+## Diálogo com contexto e ferramentas — v0.10.0
+
+- Nova camada no playground usa histórico original (até 12 mensagens), extração de vários campos e ações tipadas, substituindo a tradução de linguagem informal para comandos rígidos. Coleta fora de ordem, perguntas intercaladas, preferências por período e referência aos horários oferecidos preservam o pedido.
+- Redação contextual para saudações, coleta e informações administrativas a partir de fatos fornecidos pelo servidor. Horários, propostas e resultados de operações continuam controlados pelas ferramentas, com confirmação explícita e invalidação de propostas após alterações.
+- Modelo prioritário `dots-studio/dots-3-note-preview:free` só no playground, com fallback nativo para o roteador gratuito existente. Saída exige JSON Schema; campos sem evidência atual não sobrescrevem dados; datas/horas escolhem trechos da mensagem e são resolvidas no servidor.
+- Testes automatizados e workerd com serviços simulados cobrem cadastro, perguntas no meio da coleta, alterações simultâneas do rascunho, marcação, motivo, remarcação, cancelamento, replay, retomada humana e múltiplos profissionais. Lint/typecheck/build e empacotamento Workers passaram. Regressões do playground e Evolution passaram com upstreams simulados.
+- Teste com OpenRouter real avançou de saudação a cadastro fora de ordem, dúvida de expediente, opções, marcação e mudança de motivo (eventos somente em memória). Detectou problemas em respostas históricas e aritmética de datas; corrigidos e cobertos por regressão. A última tentativa completa encontrou `provider_rate_limited` antes de continuar, portanto remarcação/cancelamento ainda não têm validação completa com IA real nesta versão.
+- Navegador acessível ao agente mostrou a tela de login, sem a sessão/histórico que o usuário indicou. Não foi alegada inspeção da conversa autenticada. Nenhum evento Google real ou mensagem WhatsApp foi enviado.
+- Sem migration de banco, mudança de secrets ou nova autorização Google. Publicação desta versão ainda pendente neste registro.
 
 ## Correção de conversa contextual — v0.9.0
 

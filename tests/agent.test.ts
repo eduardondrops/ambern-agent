@@ -29,3 +29,15 @@ test('repository always supplies configured tenant and handles conflict',async()
 
 test('unstructured model promises never reach patient',async()=>{const f=fixture();f.provider.complete=async()=>({text:'Sua consulta está agendada!',model:'bad',usage:{}});await assert.rejects(respond(input(),f.repo,f.provider),/invalid_intent/);assert.equal(f.calls.finish.length,0);});
 test('booking intent cannot promise an appointment',async()=>{const f=fixture();f.provider.complete=async()=>({text:JSON.stringify({intent:'booking'}),model:'fixture',usage:{}});assert.match((await respond(input(),f.repo,f.provider)).reply??'',/Não consigo consultar horários/);});
+
+test('structured dialogue output requires compatible OpenRouter endpoints without changing the legacy gateway',async()=>{
+ const schema={type:'object',properties:{reply:{type:'string'}},required:['reply'],additionalProperties:false};
+ const p=new ChatProvider({provider:'openrouter',key:'test',model:'test'},async(_url,init)=>{const body=JSON.parse(init!.body as string);assert.deepEqual(body.response_format,{type:'json_schema',json_schema:{name:'reply',strict:true,schema}});assert.equal(body.provider.require_parameters,true);return Response.json({choices:[{message:{content:'{"reply":"Olá"}'}}]});});
+ assert.equal((await p.complete([],{schema,schemaName:'reply'})).text,'{"reply":"Olá"}');
+});
+
+
+test('optional provider fallback is one OpenRouter request and preserves returned model attribution',async()=>{
+ let calls=0;const p=new ChatProvider({provider:'openrouter',key:'test',model:'primary:free',fallbackModel:'openrouter/free'},async(_url,init)=>{calls++;const body=JSON.parse(init!.body as string);assert.deepEqual(body.models,['primary:free','openrouter/free']);assert.equal(body.model,undefined);return Response.json({model:'fallback:free',choices:[{message:{content:'{}'}}]});});
+ assert.equal((await p.complete([])).model,'fallback:free');assert.equal(calls,1);
+});
