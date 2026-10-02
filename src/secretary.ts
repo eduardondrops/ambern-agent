@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {interpretMessage,type DialogueContext} from './dialogue.ts';
+import type {Provider} from './core.ts';
 import {AppError,type Input} from './core.ts';
 import type {Memory} from './memory.ts';
 import type {BookingReply} from './booking.ts';
@@ -12,10 +14,23 @@ export function normalizePhone(text:string):string|null {
  let digits=stripped.replace(/\D/g,'');if(digits.length===10||digits.length===11)digits='55'+digits;
  return /^55[1-9][0-9]{9,10}$/.test(digits)?digits:null;
 }
-type State={patient?:Patient;candidate?:Patient;phone?:string;name?:string;insurance?:boolean;pending?:string;version?:number;needsReset?:boolean};
+type State={patient?:Patient;candidate?:Patient;phone?:string;name?:string;insurance?:boolean;pending?:string;version?:number;needsReset?:boolean;lastReply?:string};
 export class Secretary {
- constructor(private storage:CalendarStorage,private patients:PatientRepository,private clinic:ClinicConfig,private scope:string){}
+ constructor(private storage:CalendarStorage,private patients:PatientRepository,private clinic:ClinicConfig,private scope:string,private language?:{provider:Provider;context:(patient:Patient,contact:string)=>Promise<Pick<DialogueContext,'draft'|'proposal'|'selection'>>;invalidate?:(patient:Patient,contact:string)=>Promise<void>;now?:()=>number}){}
  async handle(input:Input,memory:Memory,version:number,run:(patient:Patient,message:Input,memory:Memory,reset:boolean)=>Promise<BookingReply|null>):Promise<BookingReply>{
+  const prefix='secretary:'+createHash('sha256').update(this.scope+'|'+input.contact).digest('hex');
+  const cached=await this.storage.get<{message:string;result:BookingReply}>(prefix+':'+input.request_id);
+  if(cached){if(cached.message!==input.message)throw new AppError('request_conflict',409);return cached.result;}
+  const state=await this.storage.get<State>(prefix)??{};
+  const stage=state.patient?'booking':state.candidate?'identity':!state.pending?'start':!state.phone?'phone':!state.name?'name':'insurance';
+  const context=state.patient&&state.version===version&&!state.needsReset?await this.language?.context(state.patient,input.contact):undefined;
+  const interpreted=await interpretMessage(input.message,{stage,lastReply:state.lastReply,clinic:this.clinic,...context},this.language?.provider,this.language?.now?.()??Date.now());
+  if('clearProposal' in interpreted&&interpreted.clearProposal&&state.patient){if(this.language?.invalidate)await this.language.invalidate(state.patient,input.contact);else{state.needsReset=true;await this.storage.put(prefix,state);}}
+  const result='message' in interpreted?await this.process({...input,message:interpreted.message},memory,version,run):interpreted;
+  const updated=await this.storage.get<State>(prefix)??state;updated.lastReply=result.reply;await this.storage.put(prefix,updated);
+  await this.storage.put(prefix+':'+input.request_id,{message:input.message,result});return result;
+ }
+ private async process(input:Input,memory:Memory,version:number,run:(patient:Patient,message:Input,memory:Memory,reset:boolean)=>Promise<BookingReply|null>):Promise<BookingReply>{
   const prefix='secretary:'+createHash('sha256').update(this.scope+'|'+input.contact).digest('hex');
   const cache=await this.storage.get<{message:string;result:BookingReply}>(prefix+':'+input.request_id);
   if(cache){if(cache.message!==input.message)throw new AppError('request_conflict',409);return cache.result;}
@@ -25,7 +40,7 @@ export class Secretary {
   const save=async(result:BookingReply)=>{await this.storage.put(prefix,state);await this.storage.put(prefix+':'+input.request_id,{message:input.message,result});return result;};
   const reply=(reply:string)=>save({reply});
   // These facts are operator-owned. A later retriever can supply reviewed administrative FAQs.
-  if(/^(oi|ola|bom dia|boa tarde|boa noite|oi tudo bem)$/.test(text))return reply('Olá! Sou a secretária virtual da '+this.clinic.name+'. Posso cadastrar pacientes de teste, consultar horários, marcar, remarcar e cancelar consultas. Para começar, diga “quero marcar uma consulta”.');
+  if(/^(oi|ola|bom dia|boa tarde|boa noite|oi tudo bem)$/.test(text))return reply('Olá! Sou a secretária virtual da '+this.clinic.name+'. Posso cadastrar pacientes de teste, consultar horários, marcar, remarcar e cancelar consultas. Como posso ajudar?');
   if(/^(quais medicos atendem|quais profissionais|quais profissionais atendem)$/.test(text))return reply('Profissionais configurados para os testes: '+this.clinic.professionals.map(p=>p.name).join('; ')+'.');
   if(/^(quais servicos(?: voces tem)?|quais especialidades(?: voces tem)?)$/.test(text))return reply('Motivos administrativos disponíveis: '+this.clinic.services.join('; ')+'. Consultas de 30 minutos. Não realizo avaliação clínica.');
   if(/^(qual (?:o )?horario de funcionamento|qual (?:o )?expediente)$/.test(text)){const time=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');return reply('Expediente de teste: '+this.clinic.hours.weekdays.map(d=>['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'][d]).join(', ')+', '+time(this.clinic.hours.open)+' às '+time(this.clinic.hours.close)+', São Paulo. Horário livre será consultado na agenda.');}
@@ -46,7 +61,7 @@ export class Secretary {
     const explicit=input.message.trim().match(/^(?:meu nome [ée]|me chamo)\s+([\p{L}][\p{L} .'’-]{1,79})[.!]?$/iu)?.[1];
     if(explicit)state.name=explicit;
     if(!state.phone)return reply('Informe um telefone fictício com DDD para localizar ou criar o cadastro de teste. Exemplo: (11) 99999-0001.');
-    if(!state.name){if(/^[\p{L}][\p{L} .'’-]{1,79}$/u.test(input.message)&&!booking&&!/^(sim|nao)$/.test(text)&&!phone)state.name=input.message.trim();else return reply('Qual o nome do paciente de teste? Pode responder “Meu nome é …”.');}
+    if(!state.name){if(/^[\p{L}][\p{L} .'’-]{1,79}$/u.test(input.message)&&!booking&&!/^(sim|nao)$/.test(text)&&!phone)state.name=input.message.trim();else return reply('Como você se chama? Informe o nome do paciente de teste.');}
     if(state.insurance===undefined){if(/^(sim|tenho convenio|com convenio)$/.test(text))state.insurance=true;else if(/^(nao|nao tenho convenio|sem convenio|particular)$/.test(text))state.insurance=false;else return reply('O paciente possui convênio? Responda “sim” ou “não”. Isso não confirma cobertura nem aceitação pela clínica.');}
     state.patient=await this.patients.patient(state.phone,state.name,state.insurance)??undefined;
     if(!state.patient)throw new AppError('database_failed',503);
@@ -57,6 +72,6 @@ export class Secretary {
   if(/^(meus dados|qual (?:e )?meu nome|o que voce (?:tem registrado|lembra) sobre mim)$/.test(text))return save({reply:'Cadastro de teste: '+patient.name+'; telefone '+patient.phone+'; convênio: '+(patient.insurance?'sim':'não')+'. Cobertura não verificada.',memory:{...memory,name:patient.name}});
   const message=state.pending??input.message;await this.storage.put(prefix,state);
   const result=await run(patient,{...input,message},{...memory,name:patient.name},state.needsReset===true);delete state.pending;delete state.needsReset;
-  return save(result?{...result,memory:{...memory,...result.memory,name:patient.name}}:{reply:'Posso cuidar da agenda. Use “agendar consulta”, “minhas consultas”, “alterar o motivo para …”, “remarcar para …” ou “cancelar consulta”. Faça um pedido por mensagem. Se preferir, solicite atendimento humano.',memory:{...memory,name:patient.name}});
+  return save(result?{...result,memory:{...memory,...result.memory,name:patient.name}}:{reply:'Vamos continuar. Você quer marcar uma consulta, mudar o dia ou motivo de uma já agendada, ou cancelar?',memory:{...memory,name:patient.name}});
  }
 }

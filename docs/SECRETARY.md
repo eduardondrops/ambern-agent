@@ -1,4 +1,4 @@
-# Secretária administrativa — playground v0.8
+# Secretária administrativa — playground v0.9
 
 A Ambern configura e mantém a secretária; o profissional não administra o sistema.
 Este ciclo é um simulador administrativo autenticado, com pacientes fictícios.
@@ -111,3 +111,28 @@ A reversão de um cancelamento exige um novo agendamento confirmado.
 Testes: `npm run check`, `node scripts/check-secretary-runtime.mjs`,
 `node scripts/check-playground-runtime.mjs`, `node scripts/check-webhook-runtime.mjs`,
 `npm run cf:check`. `supabase/tests/secretary.sql` verifica o banco com roles reais e rollback.
+
+## Conversa natural
+
+Não é necessário digitar os comandos do roteiro literalmente. A interpretação usa
+etapa da coleta, última resposta e rascunho/proposta: “geral”, “pode ser com o
+generalista”, “qria uma cnsulta geral na segunda às três da tarde”, “não vou conseguir,
+passa pra terça às quatro da tarde” e “tira minha consulta da agenda”. Termos comuns
+seguem por regras locais; outras formulações passam pelo LLM configurado.
+
+Data relativa usa o dia atual de São Paulo. Data fora do expediente é compreendida,
+mas não aceita como reserva. Informação ambígua ou não validável gera uma pergunta;
+o modelo não tem autorização para inventar disponibilidade ou executar confirmação.
+Se você pedir mudança enquanto há proposta, confira e confirme o novo resumo.
+
+Cadastro, motivo e preferência não exigem acesso Google. Consultar horários e
+preparar/confirmar a reserva exigem a autorização correspondente; linguagem natural
+não substitui consentimento OAuth. Rascunhos são preservados após falha de acesso.
+
+A compreensão depende da disponibilidade do provedor. Há no máximo uma repetição
+para falha transitória de interpretação, com 15 segundos por chamada; não há retry
+automático de operações de agenda ou de limite de uso. Respostas ao paciente ainda
+são controladas pelo sistema. RAG permanece para a próxima etapa.
+
+Teste opt-in de IA real: após build, `node --env-file=.env scripts/check-dialogue-provider.mjs`.
+Usa frases fictícias e o provedor configurado; não chama banco, agenda ou WhatsApp.

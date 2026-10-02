@@ -1,6 +1,16 @@
-# Status — v0.8.1 — 02/10/2026
+# Status — v0.9.0 — 02/10/2026
 
-## Ciclo atual: secretária no playground
+## Correção de conversa contextual — v0.9.0
+
+- A secretária passa a consultar o LLM para linguagem informal, erros gramaticais e intenções fora da gramática local, com contexto da pergunta anterior, etapa de cadastro, rascunho e proposta. Saída estruturada validada; não é texto arbitrário do modelo.
+- “Geral”, “agendar” durante a coleta e “depois de amanhã às 15h30” preservam o fluxo. Datas relativas são resolvidas pelo servidor em São Paulo. Domingo fora do expediente recebe explicação, não uma lista de comandos.
+- Cadastro e coleta de motivo podem terminar antes de exigir autorização de edição Google. Falha da integração preserva o rascunho.
+- Confirmação exige expressão afirmativa inequívoca; uma interpretação ambígua invalida a proposta antiga. O modelo só prepara pedidos, nunca confirma operações sozinho.
+- LLM: uma repetição limitada para falha transitória de interpretação, timeout de 15s por tentativa. Sem repetir operações de agenda; rate limit não é repetido automaticamente.
+- 92 testes automatizados passaram. A conversa relatada pelo usuário foi reproduzida com sucesso; casos de linguagem informal passaram em workerd com upstreams simulados. Quatro cenários de interpretação passaram com regras locais e OpenRouter real, sem alterações externas. Falhas transitórias apareceram nas primeiras sondagens; disponibilidade do modelo gratuito continua variável.
+- Nenhuma migration ou ativação do novo fluxo na Evolution. Publicação v0.9.0 ainda aguardando verificação pública.
+
+## Ciclo anterior: secretária no playground
 
 - Implementados cadastro fictício (nome, telefone, convênio), busca/retorno entre conversas, múltiplas consultas, seleção, cancelamento e profissionais com calendários configuráveis.
 - Assumir/devolver à IA e resposta humana no simulador; propostas invalidadas na retomada. Novas funcionalidades somente no playground, não no Evolution.

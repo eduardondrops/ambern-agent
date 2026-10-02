@@ -33,3 +33,5 @@
 - 2026-10-02: pacientes fictícios em tabela separada. Vincular telefone digitado só é permitido no simulador administrativo autenticado, com confirmação, nunca como verificação de identidade no WhatsApp.
 - 2026-10-02: consultas por paciente estável, propostas por conversa e journal de operação por paciente no DO. Calendários permitidos são configuração do operador; usuário escolhe profissional, nunca calendar_id arbitrário.
 - 2026-10-02: controle humano tem auditoria tenant-scoped e revisão de conversa, bloqueado durante execução pendente; retomada invalida rascunhos/propostas mas preserva operações incertas. FAQs futuras não podem executar ferramentas.
+
+- 2026-10-02: corrigir rigidez da conversa com interpretação contextual pelo LLM. O modelo devolve intenção/campos, não uma resposta livre nem uma ação executada. Serviços/profissionais têm allowlist; datas/horas precisam de evidência literal e conversão local; aprovação explícita é validada separadamente. Clarificação de proposta ambígua invalida aprovação anterior. Retry único só para classificação sem efeitos externos.

@@ -4,25 +4,26 @@ import {randomUUID} from 'node:crypto';
 import {Secretary,normalizePhone,type Patient} from '../src/secretary.ts';
 import {clinicConfig} from '../src/clinic-config.ts';
 import {BookingEngine,type Appointment,type BookingCalendar} from '../src/booking.ts';
+import type {Provider} from '../src/core.ts';
 import {AppError,respond} from '../src/core.ts';
 import type {CalendarStorage} from '../src/google-calendar.ts';
 class Store implements CalendarStorage {
  data=new Map<string,unknown>();async get<T>(key:string){return structuredClone(this.data.get(key)) as T|undefined;}
  async put<T>(key:string,value:T){this.data.set(key,structuredClone(value));}async delete(key:string){return this.data.delete(key);}async setAlarm(){}
 }
-function fixture(multi=false){
+function fixture(multi=false,provider?:Provider){
  const store=new Store(),patients=new Map<string,Patient>(),events=new Map<string,Appointment>(),clinic=clinicConfig(undefined,'calendar-A');
  if(multi)clinic.professionals.push({id:'segundo',name:'Dra Teste',calendar_id:'calendar-B'});
  let writes=0,deletes=0,uncertainDelete=false,version=0;
  const calendar:BookingCalendar={async ready(){},async get(id,p){const a=events.get(id);if(a&&a.professional!==p)throw Error('wrong professional');return structuredClone(a??null);},async occupied(start,end,exclude,p){return [...events.values()].filter(a=>a.professional===p&&a.id!==exclude&&Date.parse(a.start)<Date.parse(end)&&Date.parse(a.end)>Date.parse(start));},async write(a,_owner,create,etag){if(!create&&events.get(a.id)?.etag!==etag)throw new AppError('booking_conflict');const current={...a,etag:String(++writes)};events.set(a.id,current);return current;},async remove(id,etag){assert.equal(events.get(id)?.etag,etag);deletes++;events.delete(id);if(uncertainDelete)throw new AppError('booking_uncertain',503);}};
  const repo={async patient(phone:string,name?:string,insurance?:boolean){if(!patients.has(phone)&&name)patients.set(phone,{id:randomUUID(),phone,name,insurance:insurance!});return patients.get(phone)??null;}};
- const secretary=new Secretary(store,repo,clinic,'tenant-A');
+ const secretary=new Secretary(store,repo,clinic,'tenant-A',provider?{provider,now:()=>Date.parse('2026-10-02T14:18:00-03:00'),context:(patient,contact)=>new BookingEngine(store,calendar,'tenant-A',()=>Date.parse('2026-10-02T14:18:00-03:00'),{clinic,ownerContact:patient.id}).context(contact)}:undefined);
  const send=(message:string,contact='conversation-A',request_id=randomUUID())=>secretary.handle({message,contact,request_id},{},version,async(patient,input,memory,reset)=>{const engine=new BookingEngine(store,calendar,'tenant-A',()=>Date.parse('2026-10-02T10:00:00-03:00'),{clinic,ownerContact:patient.id});if(reset)await engine.reset(contact);return engine.handle(input,memory);});
  const register=async(contact='conversation-A')=>{await send('Agendar consulta de Dermatologia para 05/10/2026 às 15h',contact);await send('11999990001',contact);await send('Meu nome é Paciente Teste',contact);return send('não',contact);};
  return {send,register,patients,events,store,calendar,clinic,writes:()=>writes,deletes:()=>deletes,timeoutDelete(){uncertainDelete=true;},resume(){version++;}};
 }
 test('secretary collects minimum fields, preserves original request, reuses patient across sessions',async()=>{
- const f=fixture();assert.match((await f.register()).reply,/confirmo/);assert.equal(f.patients.size,1);assert.equal(f.writes(),0);
+ const f=fixture();assert.match((await f.register()).reply,/confirm/);assert.equal(f.patients.size,1);assert.equal(f.writes(),0);
  const id=randomUUID();const first=await f.send('confirmo','conversation-A',id);assert.match(first.reply,/confirmada/);assert.deepEqual(await f.send('confirmo','conversation-A',id),first);assert.equal(f.writes(),1);
  assert.match((await f.send('minhas consultas','conversation-B')).reply,/telefone/);
  assert.match((await f.send('+55 (11) 99999-0001','conversation-B')).reply,/Encontrei/);
@@ -52,7 +53,7 @@ test('multiple professionals have independent availability and explicit choice',
  await f.send('Agendar consulta de Dermatologia para 05/10/2026 às 15h');await f.send('segundo');await f.send('confirmo');assert.equal(f.events.size,2);assert.equal(new Set([...f.events.values()].map(a=>a.professional)).size,2);
 });
 test('date-only follow-up accepts bare time; custom hours reject closed days',async()=>{
- const f=fixture();await f.register();await f.send('não');await f.send('agendar consulta de dermatologia para 06/10/2026');assert.match((await f.send('15h')).reply,/confirmo/);
+ const f=fixture();await f.register();await f.send('não');await f.send('agendar consulta de dermatologia para 06/10/2026');assert.match((await f.send('15h')).reply,/confirm/);
  f.clinic.hours.weekdays=[1];assert.match((await f.send('confirmo')).reply,/regras/);assert.equal(f.writes(),0);
 });
 test('phone validation and trusted configuration fail closed',()=>{
@@ -67,4 +68,24 @@ test('clinical questions pause before secretary tools and model',async()=>{
 test('removed services cannot be selected through legacy aliases',async()=>{
  const f=fixture();f.clinic.services=['Dermatologia'];await f.register();await f.send('confirmo');
  assert.match((await f.send('alterar o motivo para retorno de cirurgia')).reply,/Escolha um único motivo: Dermatologia/);await f.send('confirmo');assert.equal(f.writes(),1);assert.equal([...f.events.values()][0]!.service,'Dermatologia');
+});
+
+test('reported conversation stays on track and free language changes only the intended fields',async()=>{
+ let calls=0;const provider:Provider={async complete(messages){calls++;const input=messages.at(-1)!.content;const data=input.includes('transfere')?{intent:'move',date:'quarta',time:'16h'}:{intent:'cancel'};return {text:JSON.stringify(data),model:'mock',usage:{}};}};
+ const f=fixture(false,provider);let ready=0;f.calendar.ready=async()=>{ready++;};
+ await f.send('Quero marcar uma consulta.');await f.send('53999990001');await f.send('Eduardo');
+ assert.match((await f.send('Não')).reply,/Qual o motivo/);assert.equal(ready,0);
+ assert.match((await f.send('Geral')).reply,/data e horário/);
+ assert.match((await f.send('agendar')).reply,/data e horário/);
+ assert.match((await f.send('depois de amanhã as 15h30')).reply,/domingo/);assert.equal(f.writes(),0);assert.equal(ready,0);
+ await f.send('segunda às 15h30');await f.send('sim, pode marcar');const a=[...f.events.values()][0]!;assert.match(a.start,/2026-10-05T15:30/);assert.equal(a.service,'Clínica geral');
+ assert.match((await f.send('transfere pra quarta às 16h, por favor')).reply,/confirm/);assert.equal(f.writes(),1);await f.send('pode confirmar');
+ assert.equal(f.events.get(a.id)!.service,'Clínica geral');assert.match(f.events.get(a.id)!.start,/2026-10-07T16:00/);
+ await f.send('não vou mais, tira minha consulta da agenda');assert.equal(f.deletes(),0);await f.send('pode cancelar');assert.equal(f.deletes(),1);assert.equal(calls,2);
+});
+
+test('ambiguous change cannot later confirm an old proposal',async()=>{
+ const f=fixture(false,{async complete(){return {text:'{"intent":"confirm"}',model:'bad-classifier',usage:{}};}});
+ await f.register();assert.match((await f.send('pode ser, mas quero outro dia')).reply,/novo resumo/);
+ await f.send('sim');assert.equal(f.writes(),0);
 });

@@ -14,6 +14,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: node scripts/check-secretary-runtime.mjs
+      - run: NATURAL_LANGUAGE=1 node scripts/check-secretary-runtime.mjs
       - run: SECRETARY_MULTI=1 node scripts/check-secretary-runtime.mjs
       - run: node scripts/check-playground-runtime.mjs
       - run: node scripts/check-webhook-runtime.mjs

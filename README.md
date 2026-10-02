@@ -1,4 +1,4 @@
-# Ambern Agent — v0.8.1
+# Ambern Agent — v0.9.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -239,3 +239,7 @@ Criação, alteração de motivo e remarcação na mesma conversa, com confirma�
 ## Secretária no playground (v0.8.1)
 
 Cadastro fictício persistente, várias consultas por paciente, cancelamento confirmado, seleção de profissional/agenda e controles de atendimento humano. Restrito ao canal web; RAG e ativação Evolution são as próximas fases. Roteiro e limites: [docs/SECRETARY.md](docs/SECRETARY.md).
+
+## Conversa contextual (v0.9.0)
+
+O playground interpreta linguagem informal com o gateway de IA e o contexto da pergunta anterior. Campos e intenções são validados antes de chegar às ferramentas. Datas relativas são resolvidas no servidor, no fuso São Paulo. Pedidos ambíguos pedem esclarecimento; aprovação nunca vem apenas do classificador. Consulte docs/SECRETARY.md.

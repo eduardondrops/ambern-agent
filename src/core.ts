@@ -45,7 +45,7 @@ export async function respond(input: Input, repo: Repository, provider: Provider
       return {run_id:start.run_id,reply,state:'handoff'};
     }
     const booking=await repo.booking?.(input,memory,start.control_version??0);
-    if(booking){await repo.finish(start.run_id,booking.reply,'active','calendar-tools-v1',{},booking.memory??memory);return {run_id:start.run_id,reply:booking.reply,state:'active'};}
+    if(booking){await repo.finish(start.run_id,booking.reply,booking.state??'active','secretary-tools-v2',{},booking.memory??memory);return {run_id:start.run_id,reply:booking.reply,state:booking.state??'active'};}
     const facts=(start.facts??{}) as Record<string,unknown>;
     const clinic=readCatalog(start.catalog);
     if(start.catalog!=null&&!clinic)throw new AppError('invalid_catalog',503);
