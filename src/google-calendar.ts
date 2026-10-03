@@ -1,3 +1,4 @@
+import {notificationNamespace,notificationStub,type PushNotice} from './notifications.ts';
 import {clinicConfig} from './clinic-config.ts';
 import {ChatProvider} from './provider.ts';
 import {ConversationalSecretary} from './conversation.ts';
@@ -22,7 +23,26 @@ type Pending={state:string;expires:number};
 export class GoogleCalendarConnection {
  private tail:Promise<unknown>=Promise.resolve();
  constructor(private ctx:{storage:CalendarStorage},private env:CalendarEnv,private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
- async alarm(){await this.ctx.storage.delete('pending');}
+ private async schedule(){
+  const oauth=await this.ctx.storage.get<Pending>('pending');
+  const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox');
+  const times=[...(oauth?[oauth.expires]:[]),...(outbox?.notices.length?[outbox.next]:[])];
+  if(times.length)await this.ctx.storage.setAlarm(Math.max(Date.now()+1000,Math.min(...times)));
+ }
+ alarm(){
+  const task=this.tail.then(async()=>{
+   const oauth=await this.ctx.storage.get<Pending>('pending');if(oauth&&oauth.expires<=Date.now())await this.ctx.storage.delete('pending');
+   const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox'),ns=notificationNamespace(this.env);
+   if(outbox?.notices.length&&outbox.next<=Date.now()&&ns){
+    const remaining:PushNotice[]=[];
+    for(const notice of outbox.notices){
+     try{const r=await notificationStub(this.env,ns).fetch(new Request('https://notifications.internal/enqueue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(notice)}));if(!r.ok)remaining.push(notice);}catch{remaining.push(notice);}
+    }
+    if(remaining.length)await this.ctx.storage.put('push-outbox',{next:Date.now()+60000,notices:remaining});else await this.ctx.storage.delete('push-outbox');
+   }
+   await this.schedule();
+  });this.tail=task.catch(()=>undefined);return task;
+ }
  fetch(req:Request):Promise<Response>{
   const task=this.tail.then(()=>this.handle(req));this.tail=task.catch(()=>undefined);return task;
  }
@@ -118,7 +138,17 @@ export class GoogleCalendarConnection {
       ready:async()=>{const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},
       get:(id,p)=>this.getAppointment(id,owner,p),occupied:(start,end,exclude,p)=>this.occupied(start,end,exclude,p),
       remove:async(id,etag,p)=>{await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
-      write:(value,o,create,etag)=>this.writeAppointment(value,o,create,etag)
+      write:(value,o,create,etag)=>this.writeAppointment(value,o,create,etag),
+      confirmed:async value=>{
+       if(!clinic)return;
+       const ns=notificationNamespace(this.env);if(!ns)return;
+       const time=new Date(value.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
+       const eid=Buffer.from(value.id+' '+this.calendarFor(value.professional)).toString('base64url');
+       const notice:PushNotice={id:value.operation,title:'Ambern · Nova consulta confirmada',body:time+' (São Paulo). Toque para consultar a agenda.',url:'https://calendar.google.com/calendar/event?eid='+eid};
+       const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
+       if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);
+       await this.ctx.storage.put('push-outbox',outbox);await this.schedule();
+      }
      },scope,Date.now,clinic?{clinic,ownerContact}:undefined);
     };
     if(clinic){
@@ -131,7 +161,7 @@ export class GoogleCalendarConnection {
    }
    if(action==='/start'){
     const state=randomBytes(32).toString('base64url');
-    await this.ctx.storage.put<Pending>('pending',{state,expires:Date.now()+600000});await this.ctx.storage.setAlarm(Date.now()+600000);
+    await this.ctx.storage.put<Pending>('pending',{state,expires:Date.now()+600000});await this.schedule();
     const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search=new URLSearchParams({client_id:this.env.GOOGLE_CLIENT_ID!,redirect_uri:redirect.href,response_type:'code',scope:scopes.join(' '),access_type:'offline',prompt:'consent',state}).toString();
     return json({url:url.href},200,{'Set-Cookie':cookie(state)});

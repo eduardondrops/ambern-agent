@@ -64,3 +64,12 @@ test('unresolved write uncertainty never repeats an external mutation',async()=>
  const f=fixture();await f.send('Agendar consulta dermatologia para amanhã às 15h');f.setUncertain();await assert.rejects(f.send('confirmo'));f.events.clear();
  assert.match((await f.send('confirmo'))!.reply,/resultado incerto/);assert.equal(f.writes(),1);
 });
+
+test('notification hook runs only after confirmed creation and is replay safe',async()=>{
+ const f=fixture();const notices:string[]=[];f.calendar.confirmed=async a=>{assert.ok(f.events.has(a.id));notices.push(a.operation);};
+ await f.send('Agendar consulta dermatológica para amanhã às 15h');assert.equal(notices.length,0);
+ const id=randomUUID();await f.send('confirmo','lead',id);await f.send('confirmo','lead',id);assert.equal(notices.length,1);
+ await f.send('alterar o motivo para retorno de cirurgia');await f.send('confirmo');assert.equal(notices.length,1);
+ const g=fixture();g.calendar.confirmed=async()=>{throw Error('must not notify unavailable slot');};
+ await g.send('Agendar consulta dermatológica para amanhã às 15h');g.setBlocked();await g.send('confirmo');assert.equal(g.writes(),0);
+});

@@ -1,3 +1,5 @@
+import {notificationsRoute} from './notifications.ts';
+export {ClinicNotifications} from './notifications.ts';
 import {AppError} from './core.ts';
 import {calendarRoute} from './google-calendar.ts';
 import type {CalendarNamespace} from './google-calendar.ts';
@@ -67,10 +69,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.10.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.11.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
+      if(path.startsWith('/api/notifications/'))return notificationsRoute(request,env);
       if(path.startsWith('/api/calendar/'))return calendarRoute(request,env,(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS);
       if(path==='/'&&request.method==='GET')return Response.redirect(new URL('/playground',request.url),302);
       const asset=request.method==='GET'?playgroundAsset(path):null;

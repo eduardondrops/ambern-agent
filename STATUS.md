@@ -1,4 +1,13 @@
-# Status — v0.10.0 — 02/10/2026
+# Status — v0.11.0 — 03/10/2026
+
+## Push Android — v0.11.0
+
+- Cadastro autenticado de até 10 aparelhos Chrome/Android por organização; botões ativar, testar e desativar. Permissão solicitada só após clique. Inscrições permanecem após logout, com aviso explícito na interface.
+- Criação confirmada pelo Google alimenta outbox durável antes de encerrar journal. Alarme transfere para fila de push independente; falhas de envio não repetem o evento nem impedem a confirmação da agenda. Aviso mostra somente data/hora e abre evento no Google.
+- VAPID privado por organização, criptografia Web Push nativa, endpoint FCM com allowlist e sem redirects. Reenvio temporário limitado, limpeza de aparelhos 404/410, deduplicação no servidor e recibos/tag no service worker.
+- Verificações locais: lint/typecheck, testes de criptografia/descriptografia independente, assinatura VAPID, autorização, isolamento, retry, deduplicação e confirmação; workerd valida dois outboxes e provedor simulado. Nenhum push para aparelho real ou novo evento Google real nesses testes. Deploy e entrega no Android pendentes neste registro.
+- Em 03/10, antes desta alteração, usuário confirmou conversa natural; leitura do histórico e do Google verificou consulta de demonstração para 06/10 às 14h30, com nome/motivo correspondentes. Convênio nominal ainda é backlog.
+- Limites: somente novas consultas no playground; não remarcação/cancelamento/Evolution. Push depende da permissão, conexão e configurações do Android. HTTP 201 do FCM significa aceito, não exibido. Detalhes em docs/NOTIFICATIONS.md.
 
 ## Diálogo com contexto e ferramentas — v0.10.0
 

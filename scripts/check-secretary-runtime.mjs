@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createECDH,randomBytes} from 'node:crypto';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const bundle=await build({entryPoints:['src/worker.ts'],bundle:true,write:false,format:'esm',platform:'browser',external:['node:crypto']});
-const token='t'.repeat(48),origin='https://worker.test';let modelCalls=0,dbCalls=0,eventWrites=0;const events=new Map(),patients=new Map();let deletes=0;
+const token='t'.repeat(48),origin='https://worker.test';let modelCalls=0,dbCalls=0,eventWrites=0;const events=new Map(),patients=new Map();let deletes=0,pushes=0;
 const multi=process.env.SECRETARY_MULTI==='1',natural=process.env.NATURAL_LANGUAGE==='1';
 const clinic={name:'Teste',services:['Dermatologia','Retorno de cirurgia'],professionals:[{id:'principal',name:'Principal',calendar_id:'calendar'},{id:'segundo',name:'Segundo',calendar_id:'other-calendar'}],hours:{weekdays:[1,2,3,4,5],open:480,close:1080},faq:[]};
-const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-29',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,durableObjects:{GOOGLE_CALENDAR_CONNECTIONS:{className:'GoogleCalendarConnection',useSQLite:true},WHATSAPP_CONVERSATIONS:{className:'WhatsAppConversation',useSQLite:true}},bindings:{...(multi?{PLAYGROUND_CLINIC_CONFIG:JSON.stringify(clinic)}:{}),ENABLE_PLAYGROUND_SECRETARY:'true',ENABLE_AGENT_TEST_ENDPOINT:'true',ENABLE_CALENDAR_BOOKING:'true',AGENT_TEST_TOKEN:token,LLM_PROVIDER:'openrouter',OPENROUTER_MODEL:'fake',OPENROUTER_API_KEY:'fake',SUPABASE_URL:'https://db.test',SUPABASE_SECRET_KEY:'fake',ORGANIZATION_ID:'org',AGENT_ID:'agent',GOOGLE_CLIENT_ID:'mock',GOOGLE_CLIENT_SECRET:'mock',GOOGLE_REDIRECT_URI:origin+'/api/calendar/callback',GOOGLE_CALENDAR_ID:'calendar'},outboundService:async req=>{
+const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-29',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,durableObjects:{CLINIC_NOTIFICATIONS:{className:'ClinicNotifications',useSQLite:true},GOOGLE_CALENDAR_CONNECTIONS:{className:'GoogleCalendarConnection',useSQLite:true},WHATSAPP_CONVERSATIONS:{className:'WhatsAppConversation',useSQLite:true}},bindings:{...(multi?{PLAYGROUND_CLINIC_CONFIG:JSON.stringify(clinic)}:{}),ENABLE_PLAYGROUND_SECRETARY:'true',ENABLE_AGENT_TEST_ENDPOINT:'true',ENABLE_CALENDAR_BOOKING:'true',AGENT_TEST_TOKEN:token,LLM_PROVIDER:'openrouter',OPENROUTER_MODEL:'fake',OPENROUTER_API_KEY:'fake',SUPABASE_URL:'https://db.test',SUPABASE_SECRET_KEY:'fake',ORGANIZATION_ID:'org',AGENT_ID:'agent',GOOGLE_CLIENT_ID:'mock',GOOGLE_CLIENT_SECRET:'mock',GOOGLE_REDIRECT_URI:origin+'/api/calendar/callback',GOOGLE_CALENDAR_ID:'calendar'},outboundService:async req=>{
  const url=new URL(req.url);
+ if(url.hostname==='fcm.googleapis.com'){pushes++;assert.match(req.headers.get('Authorization'),/^vapid /);return new Response('',{status:201});}
  if(url.hostname==='oauth2.googleapis.com')return Response.json({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,scope:'https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/calendar.events'});
  if(url.hostname==='www.googleapis.com'){
   if(url.pathname.endsWith('/freeBusy')){const b=await req.json();return Response.json({calendars:{[b.items[0].id]:{busy:[...events.values()].filter(e=>(e.__calendar??'calendar')===b.items[0].id&&Date.parse(e.start.dateTime)<Date.parse(b.timeMax)&&Date.parse(e.end.dateTime)>Date.parse(b.timeMin)).map(e=>({start:e.start.dateTime,end:e.end.dateTime}))}}});}
@@ -57,6 +58,9 @@ try{
  const done=await send('/api/calendar/callback?code=mock-code&state='+state,'GET',undefined,oauthCookie);
  assert.equal(done.status,303);assert.equal(done.headers.get('location'),origin+'/playground?calendar=connected');assert.match(done.headers.get('set-cookie'),/Max-Age=0/);
  const status=await send('/api/calendar/status','GET',undefined,cookie);assert.equal((await status.json()).connected,true);
+ const peer=createECDH('prime256v1');peer.generateKeys();
+ const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/test-token',keys:{p256dh:peer.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
+ assert.equal((await send('/api/notifications/subscribe','POST',{subscription},cookie)).status,200);
  const id=randomUUID();const reply=await send('/api/playground/messages','POST',{conversation_id:id,request_id:randomUUID(),message:'Olá'},cookie);assert.equal(reply.status,200,await reply.clone().text());assert.match((await reply.json()).reply,/Olá/);
  assert.ok(modelCalls>0);assert.equal((await send('/api/playground/conversations/'+id,'GET',undefined,cookie)).status,200);
  const next=new Date(Date.now()+86400000);while([0,6].includes(next.getUTCDay()))next.setUTCDate(next.getUTCDate()+1);const day=next.toISOString().slice(0,10);
@@ -80,5 +84,7 @@ try{
   await other('Agendar consulta de Dermatologia para '+day+' às 15h');await other('segundo');await other('confirmo');
   assert.equal(events.size,2);assert.deepEqual(new Set([...events.values()].map(e=>e.__calendar)),new Set(['calendar','other-calendar']));
  }
+ for(let i=0;i<30&&pushes===0;i++)await new Promise(r=>setTimeout(r,200));
+ assert.ok(pushes>=1,'confirmed booking must reach push provider through both durable outboxes');
  console.log('Secretary workerd: authenticated patient intake/reuse, Google OAuth, booking, reason change, reschedule, conditional DELETE 204, duplicate confirmation and no Evolution dependency passed (mock upstreams).');
 }finally{await mf.dispose();}

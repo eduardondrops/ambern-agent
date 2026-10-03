@@ -261,3 +261,8 @@ Uma fase termina quando:
 3. Levar o fluxo aprovado ao Evolution, com identificação pelo canal e pausa/retomada humana verificadas.
 
 Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agenda; não precisa cadastrar leads ou administrar banco/painel. Áudio permanece extensão futura.
+
+## Próximas regras administrativas — 03/10/2026
+
+- Configurar convênios aceitos por clínica, com nomes e aliases (exemplos a confirmar pelo operador: Unimed e IPÊ). Guardar o nome informado; recusar convênio fora da lista e oferecer particular ou outro convênio, sem prometer cobertura.
+- Push Android próprio para novas confirmações: v0.11 implementa ativação e fila; a validação final exige recebimento em aparelho físico. Remarcação, cancelamento e handoff são próximos tipos de aviso, não ativos nesta entrega.

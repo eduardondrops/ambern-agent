@@ -101,3 +101,13 @@ test('old read-only grants cannot write and internal chat route is not public',a
  assert.equal((await result.json()).error,'calendar_write_scope_required');
  assert.equal((await calendarRoute(new Request('https://agent.test/api/calendar/chat',{method:'POST'}),env)).status,404);
 });
+test('notification handoff retries without clearing a live OAuth flow',async()=>{
+ const storage=new Storage();let attempts=0,fail=true;
+ const connection=new GoogleCalendarConnection({storage},{...env,...({CLINIC_NOTIFICATIONS:{idFromName:()=> 'org-A',get:()=>({fetch:async()=>{attempts++;if(fail)throw Error('temporary');return Response.json({queued:true});}})}} as any)});
+ const notice={id:'operation',title:'Nova consulta',body:'06/10 14h30',url:'https://calendar.google.com/calendar/event?eid=test'};
+ await storage.put('pending',{state:'valid-state',expires:Date.now()+600000});
+ await storage.put('push-outbox',{next:Date.now()-1,notices:[notice]});
+ await connection.alarm();assert.equal(attempts,1);assert.ok(await storage.get('pending'));
+ const outbox=await storage.get<{next:number;notices:unknown[]}>('push-outbox');assert.equal(outbox!.notices.length,1);assert.ok(outbox!.next>Date.now());
+ fail=false;await storage.put('push-outbox',{...outbox,next:Date.now()-1});await connection.alarm();assert.equal(await storage.get('push-outbox'),undefined);assert.ok(await storage.get('pending'));
+});

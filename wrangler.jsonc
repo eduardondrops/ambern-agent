@@ -31,6 +31,10 @@
       {
         "name": "GOOGLE_CALENDAR_CONNECTIONS",
         "class_name": "GoogleCalendarConnection"
+      },
+      {
+        "name": "CLINIC_NOTIFICATIONS",
+        "class_name": "ClinicNotifications"
       }
     ]
   },
@@ -45,6 +49,12 @@
       "tag": "v2-google-calendar",
       "new_sqlite_classes": [
         "GoogleCalendarConnection"
+      ]
+    },
+    {
+      "tag": "v3-clinic-notifications",
+      "new_sqlite_classes": [
+        "ClinicNotifications"
       ]
     }
   ]

@@ -41,3 +41,7 @@
 - 2026-10-02: modelo gratuito fixo por `PLAYGROUND_LLM_MODEL` no playground para reduzir variação do roteador `openrouter/free`. Modelo e endpoint legado Evolution permanecem independentes. Limites e indisponibilidade externos não são contornados nem repetidos automaticamente.
 
 No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configurado serve como fallback nativo do OpenRouter na mesma requisição. A configuração versionada usa apenas modelos gratuitos. Não há repetição local de 429 nem troca automática para modelo pago.
+
+- 2026-10-03: usuário escolheu Android para notificações. Web Push próprio, inicialmente Chrome/FCM, com consentimento explícito no aparelho; Google Calendar não oferece push de criação de eventos para usuários. Novas consultas confirmadas no playground enfileiram aviso sem dados pessoais, sem reescrita por IA.
+- 2026-10-03: outbox do Calendar DO gravada antes de encerrar o journal de criação; alarme transfere para DO de notificações isolado por organização. Deduplicação por operação e por aparelho; transporte nunca repete uma mutação de agenda. Aceite do provedor não equivale a exibição no celular.
+- 2026-10-03: VAPID usa Web Crypto/RFC 8291/8292 e fica em armazenamento privado do DO. Sem nova dependência, chave pública somente no endpoint administrativo. Endpoints de assinatura restritos ao FCM; redirects nunca seguidos. Convênios aceitos seguem etapa futura, sem presumir Unimed/IPÊ aceitos na demo.

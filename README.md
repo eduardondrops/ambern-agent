@@ -1,4 +1,4 @@
-# Ambern Agent — v0.10.0
+# Ambern Agent — v0.11.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -251,3 +251,9 @@ O playground preserva as últimas 12 mensagens originais, coleta vários dados n
 `PLAYGROUND_LLM_MODEL` seleciona o modelo OpenRouter só deste canal. A versão fixa `dots-studio/dots-3-note-preview:free`, sem modificar o modelo legado do WhatsApp. Continua sujeito à disponibilidade e aos limites do serviço gratuito. Não há migração de banco nem necessidade de reconectar uma autorização Google válida.
 
 No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configurado serve como fallback nativo do OpenRouter na mesma requisição. A configuração versionada usa apenas modelos gratuitos. Não há repetição local de 429 nem troca automática para modelo pago.
+
+## Push para a clínica — v0.11.0
+
+No Chrome do Android da clínica, abra `/playground`, entre com o acesso administrativo e use **Notificações no celular → Ativar neste celular → Enviar notificação de teste**. Permita notificações no Chrome/Android. Não é preciso instalar outro serviço ou cadastrar uma chave de push: VAPID é gerada e guardada no Durable Object privado da organização.
+
+Novas consultas confirmadas pelo playground geram aviso com data/hora e link para o evento. Não há nome, telefone, motivo ou convênio no aviso. O Google Calendar continua sendo a agenda; quem envia o push é a Ambern. Detalhes e limitações: [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).

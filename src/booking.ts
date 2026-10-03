@@ -9,6 +9,7 @@ export type BookingReply={reply:string;memory?:Memory;state?:'handoff'};
 export type Appointment={id:string;name:string;service:string;start:string;end:string;etag:string;operation:string;professional?:string};
 export interface BookingCalendar {
  ready():Promise<void>;
+ confirmed?(value:Appointment):Promise<void>;
  get(id:string,professional?:string):Promise<Appointment|null>;
  occupied(start:string,end:string,exclude?:string,professional?:string):Promise<{start:string;end:string}[]>;
  remove?(id:string,etag:string,professional?:string):Promise<void>;
@@ -78,6 +79,7 @@ export class BookingEngine {
   };
   const complete=async(p:Proposal,a:Appointment)=>{
    if(!same(a,p.target)||a.operation!==p.id)throw new AppError('booking_uncertain',503);
+   if(p.draft.kind==='create')await this.calendar.confirmed?.(a);
    state.appointment=a;if(clinic)state.appointments=[...(state.appointments??[]).filter(e=>e.id!==a.id),a];delete state.operation;
    if(clinic)clearJournal=true;delete state.proposal;delete state.draft;delete state.options;
    const prefix=p.draft.kind==='create'?'Consulta de demonstração confirmada':p.draft.kind==='reason'?'Motivo atualizado; data e horário preservados':'Consulta remarcada; motivo preservado';
