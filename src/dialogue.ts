@@ -20,7 +20,7 @@ export function naturalDate(value:string,now:number):string|null {
  const named=text.match(/^(\d{1,2}) (?:de )?([a-z]+)(?: (?:de )?(\d{4}))?$/);
  if(named&&months.includes(named[2]!)){const d=(named[3]??today.slice(0,4))+'-'+String(months.indexOf(named[2]!)+1).padStart(2,'0')+'-'+named[1]!.padStart(2,'0');return naturalDate(d,now);}
  let d=text;
- if(/^\d{1,2}\/\d{1,2}(?:\/\d{4})?$/.test(text)){const [day,month,year]=text.split('/');d=(year??today.slice(0,4))+'-'+month!.padStart(2,'0')+'-'+day!.padStart(2,'0');if(!year&&d<today)d=String(Number(today.slice(0,4))+1)+d.slice(4);}
+ if(/^\d{1,2}([/.])\d{1,2}(?:\1\d{4})?$/.test(text)){const [day,month,year]=text.split(/[/.]/);d=(year??today.slice(0,4))+'-'+month!.padStart(2,'0')+'-'+day!.padStart(2,'0');if(!year&&d<today)d=String(Number(today.slice(0,4))+1)+d.slice(4);}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d))||new Date(d+'T12:00:00Z').toISOString().slice(0,10)!==d)return null;
  return d;
 }

@@ -44,3 +44,11 @@ test('one transient model failure is retried without an action; rate limit is no
  assert.deepEqual(await interpretMessage('tira minha consulta da agenda',context,p,now),{message:'cancelar consulta'});assert.equal(calls,2);
  calls=0;await assert.rejects(interpretMessage('tira minha consulta da agenda',context,{async complete(){calls++;throw new AppError('provider_rate_limited',503);}},now),/provider_rate_limited/);assert.equal(calls,1);
 });
+
+test('Brazilian dotted dates are dates, with leap day and invalid-date validation',()=>{
+ const now=Date.parse('2026-10-04T18:00:00-03:00');
+ assert.equal(naturalDate('12.10',now),'2026-10-12');
+ assert.equal(naturalDate('12.10.2026',now),'2026-10-12');
+ assert.equal(naturalDate('31.02.2027',now),null);
+ assert.equal(naturalDate('29.02.2028',now),'2028-02-29');
+});

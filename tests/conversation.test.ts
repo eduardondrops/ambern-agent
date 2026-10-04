@@ -139,3 +139,43 @@ test('a colloquial time answer classified as move preserves the existing Friday 
  assert.match((await f.send('pode as 09h de sexta entao',{intent:'move',date:'sexta',time:'09h'})).reply,/09\/10\/2026.*09:00/);
  await f.send('Sim confirma');assert.equal(f.writes(),2);assert.equal(f.events.get(id)!.start,'2026-10-09T09:00:00-03:00');
 });
+
+test('Eduardo regression: explicit 11 hours beats a hallucinated slot, presence resumes, next Monday is October 12',async()=>{
+ const f=fixture(()=>Date.parse('2026-10-04T18:00:00-03:00'));
+ await f.send('quero marcar dermatologia, sou Eduardo, 53981999238, particular',{intent:'book',name:'Eduardo',phone:'53981999238',insurance:false,service:'Dermatologia'});
+ await f.send('quinta feira qualquer horario',{intent:'answer',date:'quinta feira'});
+ const proposal=await f.send('11 horas fica bom',{intent:'answer',time:'11 horas',slot:6});
+ assert.match(proposal.reply,/08\/10\/2026, 11:00/);await f.send('Sim por favor');
+ const id=[...f.events.keys()][0]!;assert.equal(f.events.get(id)!.start,'2026-10-08T11:00:00-03:00');
+ const back=await f.send('Oi ainda ta ai?');assert.match(back.reply,/Estou por aqui, Eduardo/);assert.doesNotMatch(back.reply,/Sou a Ana|Como posso ajudar/);
+ const moved=await f.send('Vou precisar reagendar essa consulta. Consegue para a próxima segunda feira, sem ser essa, na próxima?',{intent:'move',date:'segunda feira'});
+ assert.match(moved.reply,/12\/10/);assert.doesNotMatch(moved.reply,/05\/10/);
+ await f.send('09');await f.send('Sim confirma');assert.equal(f.events.get(id)!.start,'2026-10-12T09:00:00-03:00');assert.equal(f.writes(),2);assert.equal(f.events.size,1);
+});
+test('corrections resolve against the offered Monday and dotted dates cannot replay stale options',async()=>{
+ for(const correction of ['Não, na outra segunda feira','Não quero nessa segunda feira, quero na próxima.','12.10']){
+  const f=fixture(()=>Date.parse('2026-10-04T18:00:00-03:00'));await f.register();await f.send('sim');
+  assert.match((await f.send('remarca para segunda feira',{intent:'move',date:'segunda feira'})).reply,/05\/10/);
+  assert.match((await f.send(correction)).reply,/12\/10/);
+  await f.send('09');await f.send('sim');assert.equal([...f.events.values()][0]!.start,'2026-10-12T09:00:00-03:00');
+ }
+});
+test('presence checks preserve intake and pending proposal without any provider interpretation',async()=>{
+ const f=fixture();await f.send('quero uma consulta',{intent:'book'});await f.send('11999990001');await f.send('Lia',{intent:'answer',name:'Lia'});
+ assert.match((await f.send('Oi ta ai?')).reply,/convênio ou será particular/);
+ await f.send('particular');assert.equal(f.patients.size,1);
+ await f.send('geral segunda às 15h',{intent:'answer',service:'Clínica geral',date:'segunda',time:'15h'});
+ assert.match((await f.send('Oi ainda ta ai?')).reply,/proposta/);assert.equal(f.writes(),0);
+ await f.send('sim');assert.equal(f.writes(),1);
+});
+test('a repeated introduction from the rewriter is rejected when history exists',async()=>{
+ const base='Estou por aqui! Podemos continuar.';
+ assert.equal(await speak(base,'greeting','oi',[{role:'user',content:'oi'}],{async complete(){return {text:JSON.stringify({reply:'Olá! Sou a Ana, secretária virtual. Como posso ajudar?'}),model:'mock',usage:{}};}}),base);
+});
+
+test('explicit calendar date with matching weekday overrides the nearest weekday',async()=>{
+ const c:TurnContext={history:[],intake:{},request:{},clinic:clinicConfig(undefined,'calendar')};
+ const provider:Provider={async complete(){return {text:JSON.stringify({intent:'move',date:'segunda'}),model:'mock',usage:{}};}};
+ assert.equal((await planTurn('quero segunda feira dia 12.10',c,provider,Date.parse('2026-10-04T18:00:00-03:00'))).day,'2026-10-12');
+ assert.equal((await planTurn('quero terça feira dia 12.10',c,provider,Date.parse('2026-10-04T18:00:00-03:00'))).intent,'clarify');
+});

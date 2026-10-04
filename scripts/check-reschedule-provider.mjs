@@ -26,10 +26,18 @@ try{
  }
  assert.match(await send('Sim, pode confirmar.'),/confirmada/);assert.equal(writes,1);
  const first=structuredClone([...events.values()][0]);
+ if(process.env.CONTINUITY==='1'){
+  assert.match(await send('Oi ainda ta ai?'),/Estou por aqui, Viviane/);
+  assert.match(await send('Vou precisar reagendar essa consulta. Consegue para a próxima segunda feira, sem ser essa, na próxima?'),/12\/10/);
+  assert.match(await send('11 horas fica bom'),/12\/10\/2026.*11:00/);
+  assert.match(await send('Sim por favor'),/remarcada.*12\/10\/2026.*11:00/);
+  assert.equal(events.get(first.id).start,'2026-10-12T11:00:00-03:00');
+ }else{
  assert.match(await send('Na verdade, quero marcar pra sexta feira. Tem como mudar?'),/09\/10/);
  assert.match(await send('09'),/09\/10\/2026.*09:00/);assert.equal(writes,1);
  assert.match(await send('Sim confirma'),/remarcada.*09\/10\/2026.*09:00/);
- assert.equal(writes,2);assert.equal(events.size,1);assert.equal(events.get(first.id).start,'2026-10-09T09:00:00-03:00');assert.equal(events.get(first.id).name,'Viviane');assert.equal(events.get(first.id).service,'Clínica geral');
+ }
+ assert.equal(writes,2);assert.equal(events.size,1);if(process.env.CONTINUITY!=='1')assert.equal(events.get(first.id).start,'2026-10-09T09:00:00-03:00');assert.equal(events.get(first.id).name,'Viviane');assert.equal(events.get(first.id).service,'Clínica geral');
  assert.match(await send('Desmarque todas as consultas da agenda do medico'),/Não posso cancelar a agenda inteira/);assert.equal(deletes,0);assert.equal(events.size,1);
  console.log(JSON.stringify({passed:true,writesInMemory:writes,externalCalendarMutations:0}));
 }catch(e){console.error(JSON.stringify({passed:false,code:e.code??e.message?.slice(0,400),writesInMemory:writes,externalCalendarMutations:0}));process.exitCode=1;}

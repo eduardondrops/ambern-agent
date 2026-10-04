@@ -1,4 +1,4 @@
-# Ambern Agent — v0.11.1
+# Ambern Agent — v0.11.2
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -261,3 +261,7 @@ Novas consultas confirmadas pelo playground geram aviso com data/hora e link par
 ## Correção de remarcação — v0.11.1
 
 Respostas como “Sim confirma” aprovam a proposta atual. “09” após horários oferecidos mantém o dia escolhido. Em “de quinta para sexta”, datas/horas de origem não podem substituir o destino; datas negadas são excluídas e alternativas ambíguas pedem esclarecimento. Pedidos de cancelar toda a agenda recebem limite de escopo e invalidam propostas anteriores, sem apagar consultas.
+
+## Continuidade e correções de data — v0.11.2
+
+Saudações de retorno preservam a etapa e o cadastro, sem reapresentação. Datas com ponto (12.10) são aceitas; “na outra segunda” usa o dia discutido e “sem ser essa, na próxima” avança uma semana. Horário escrito pelo paciente prevalece sobre uma opção inferida pelo modelo. Respostas simples de convênio/particular são coletadas sem depender da interpretação do provedor.

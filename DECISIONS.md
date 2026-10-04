@@ -48,3 +48,5 @@ No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configura
 
 - 2026-10-04: consentimento continua local e ancorado, agora incluindo “Sim confirma”. Cópia exata da proposta corrente pode ser seguida de consentimento; cópia modificada/condicional não autoriza. Datas de origem e negadas são excluídas das escolhas do modelo; destino explícito único é resolvido no servidor. Respostas curtas de hora reutilizam somente data já estabelecida, sem interpretar como número de consulta durante seleção.
 - 2026-10-04: pedidos de cancelamento global não viram cancelamento de uma consulta individual. Bloqueio remove a proposta pendente e também intercepta aprovação de proposta antiga gerada por esse pedido antes do upgrade. Conversa/testes fornecidos não autorizam apagar a agenda real.
+
+- 2026-10-04: v0.11.2 preserva continuidade em saudações e usa aritmética contextual para correções de semana. Datas/horas explícitas prevalecem sobre índices de opções propostos pelo LLM; referências ordinais permanecem suportadas quando não conflitam. Não reprocessar automaticamente consultas antigas afetadas pelo bug.

@@ -1,4 +1,11 @@
-# Status — v0.11.1 — 04/10/2026
+# Status — v0.11.2 — 04/10/2026
+
+## Continuidade, datas e horários — v0.11.2
+
+- Corrigida reapresentação após “Oi ainda tá aí?”: saudação retoma cadastro/rascunho/proposta sem reiniciar nem executar agenda. Particular/convênio explícitos durante coleta dispensam interpretação LLM.
+- Datas brasileiras com ponto, dia da semana acompanhado de data explícita e correções relativas (“na outra segunda”, “sem ser essa, na próxima”) resolvidas pelo servidor usando contexto; horários explícitos não são sobrescritos por slot inferido.
+- Regressão do relato de Eduardo: 11h permanece 11h; retorno mantém identidade; remarcação vai para 12/10 com mesmo evento. Também testadas correções isoladas após oferta incorreta de 05/10 e conflito de dia da semana/data.
+- 125 testes, lint/typecheck, empacotamento Workers e smoke workerd de secretária com linguagem natural e upstreams simulados aprovados. OpenRouter real: retorno contextual → pedido da segunda seguinte → 12/10 → 11h → confirmação de remarcação, agenda e pacientes somente em memória; cadastro inicial preparado com provider simulado. Nenhum evento Google real foi alterado. Publicação em acompanhamento.
 
 ## Remarcação natural — v0.11.1
 
