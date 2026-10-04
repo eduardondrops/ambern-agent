@@ -5,7 +5,7 @@
 - Corrigidos “Sim confirma”, escolha de destino em “de quinta pra sexta”, exclusão de dias negados, “quinta feira” sem hífen e horário “09” após opções. Uma resposta ainda classificada como move atualiza o rascunho existente em vez de reiniciar a remarcação.
 - Esclarecimentos usam a pergunta necessária em vez de repetir “Não entendi completamente”. Proposta copiada exatamente pode receber aprovação explícita; condições, alternativas e mudanças ainda exigem nova proposta.
 - Cancelamento global é recusado sem mutação, com explicação do escopo. Propostas anteriores decorrentes desse pedido não podem ser confirmadas após atualização.
-- Regressões da sequência de Viviane e de origem/destino incorretamente escolhidos pelo modelo; preservam ID, paciente, motivo e exatamente uma remarcação. Testes locais e smoke do runtime aprovados; publicação pendente neste registro.
+- Regressões da sequência de Viviane e de origem/destino incorretamente escolhidos pelo modelo; preservam ID, paciente, motivo e exatamente uma remarcação. 119 testes, lint/typecheck e smoke do runtime aprovados. Publicado no commit c7be32c: CI e Workers Builds concluídos com sucesso; health público confirmou v0.11.1 em 04/10/2026.
 - Teste com OpenRouter real e agenda em memória: pedido de sexta → opções → “09” → “Sim confirma” confirmou 09/10 às 09h mantendo o evento. Cadastro inicial desse teste focado foi preparado com provider simulado. A tentativa completa com cadastro e IA real encontrou provider_failed antes do agendamento; não alegar aprovação desse E2E completo. Nenhum evento Google ou dado da conversa do usuário foi alterado.
 
 ## Push Android — v0.11.0
