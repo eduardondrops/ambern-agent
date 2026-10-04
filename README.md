@@ -1,4 +1,4 @@
-# Ambern Agent — v0.11.0
+# Ambern Agent — v0.11.1
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -257,3 +257,7 @@ No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configura
 No Chrome do Android da clínica, abra `/playground`, entre com o acesso administrativo e use **Notificações no celular → Ativar neste celular → Enviar notificação de teste**. Permita notificações no Chrome/Android. Não é preciso instalar outro serviço ou cadastrar uma chave de push: VAPID é gerada e guardada no Durable Object privado da organização.
 
 Novas consultas confirmadas pelo playground geram aviso com data/hora e link para o evento. Não há nome, telefone, motivo ou convênio no aviso. O Google Calendar continua sendo a agenda; quem envia o push é a Ambern. Detalhes e limitações: [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+
+## Correção de remarcação — v0.11.1
+
+Respostas como “Sim confirma” aprovam a proposta atual. “09” após horários oferecidos mantém o dia escolhido. Em “de quinta para sexta”, datas/horas de origem não podem substituir o destino; datas negadas são excluídas e alternativas ambíguas pedem esclarecimento. Pedidos de cancelar toda a agenda recebem limite de escopo e invalidam propostas anteriores, sem apagar consultas.

@@ -7,15 +7,15 @@ import {clinicConfig} from '../src/clinic-config.ts';
 import {AppError,type Message,type Provider} from '../src/core.ts';
 import type {Patient} from '../src/secretary.ts';
 const now=()=>Date.parse('2026-10-02T14:00:00-03:00');
-function fixture(){
+function fixture(clock=now){
  const data=new Map<string,unknown>(),patients=new Map<string,Patient>(),events=new Map<string,Appointment>(),plans=new Map<string,unknown>(),prompts:Message[][]=[];
  const storage={async get<T>(k:string){return structuredClone(data.get(k)) as T|undefined;},async put<T>(k:string,v:T){data.set(k,structuredClone(v));},async delete(k:string){return data.delete(k);},async setAlarm(){}};
  let writes=0,deletes=0,reads=0,version=0,unavailable=false;
  const calendar:BookingCalendar={async ready(){if(unavailable)throw new AppError('calendar_write_scope_required',409);},async get(id){return structuredClone(events.get(id)??null);},async occupied(a,b,exclude){reads++;return [...events.values()].filter(e=>e.id!==exclude&&Date.parse(e.start)<Date.parse(b)&&Date.parse(e.end)>Date.parse(a));},async write(a){const e={...a,etag:'v'+(++writes)};events.set(e.id,e);return e;},async remove(id){deletes++;events.delete(id);}};
  const provider:Provider={async complete(messages){prompts.push(messages);const user=messages.filter(m=>m.role==='user').at(-1)!.content;const last=messages.at(-1)!;return {text:JSON.stringify(last.role==='system'?{reply:JSON.parse(last.content).base}:plans.get(user)??{intent:'clarify'}),model:'mock',usage:{}};}};
  const clinic=clinicConfig(undefined,'test-calendar');
- const make=(patient:Patient)=>new BookingEngine(storage,calendar,'tenant',now,{clinic,ownerContact:patient.id});
- const secretary=new ConversationalSecretary(storage,{async patient(phone,name,insurance){if(!patients.has(phone)&&name)patients.set(phone,{id:randomUUID(),phone,name,insurance:insurance!});return patients.get(phone)??null;}},clinic,'tenant',provider,make,now);
+ const make=(patient:Patient)=>new BookingEngine(storage,calendar,'tenant',clock,{clinic,ownerContact:patient.id});
+ const secretary=new ConversationalSecretary(storage,{async patient(phone,name,insurance){if(!patients.has(phone)&&name)patients.set(phone,{id:randomUUID(),phone,name,insurance:insurance!});return patients.get(phone)??null;}},clinic,'tenant',provider,make,clock);
  const send=(message:string,plan?:unknown,contact='session',request_id=randomUUID())=>{if(plan){const p=plan as Record<string,unknown>;for(const k of ['service','insurance','professional','period'])if(p[k]!==undefined)p[k+'_text']=message;plans.set(message,p);}return secretary.handle({message,contact,request_id},{},version);};
  const register=()=>send('Sou a Lia, 11999990001, particular. Quero geral na segunda às 15h.',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda',time:'15h'});
  return {send,register,events,patients,prompts,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
@@ -83,4 +83,59 @@ test('normalized model dates are accepted only when local arithmetic proves the 
  const provider:Provider={async complete(){return {text:JSON.stringify({intent:'answer',date:'2026-10-06',time:'15:30'}),model:'mock',usage:{}};}};
  assert.deepEqual(await planTurn('pensando melhor terça às três e meia da tarde',c,provider,now()),{intent:'answer',day:'2026-10-06',time:'15:30'});
  assert.deepEqual(await planTurn('quero pensar melhor',c,provider,now()),{intent:'answer'});
+});
+
+test('Viviane regression: Thursday to Friday, bare 09 and Sim confirma succeed on first proposal',async()=>{
+ const f=fixture(()=>Date.parse('2026-10-04T12:00:00-03:00'));
+ await f.send('Oi bom dia quero marcar uma consulta',{intent:'book'});
+ await f.send('53984646920');await f.send('Viviane',{intent:'answer',name:'Viviane'});
+ await f.send('Tenho convenio',{intent:'answer',insurance:true});await f.send('clinica geral',{intent:'answer',service:'Clínica geral'});
+ assert.match((await f.send('Tem como ser quinta feira?',{intent:'answer',date:'quinta feira'})).reply,/08\/10/);
+ assert.match((await f.send('10 horas fica bom p',{intent:'answer',time:'10 horas'})).reply,/08\/10\/2026.*10:00/);
+ await f.send('Sim, pode confirmar.');const original=structuredClone([...f.events.values()][0]!);assert.equal(f.writes(),1);
+ assert.match((await f.send('Na verdade, quero marcar pra sexta feira. Tem como mudar?',{intent:'move',date:'sexta feira'})).reply,/09\/10/);
+ assert.match((await f.send('09')).reply,/09\/10\/2026.*09:00/);assert.equal(f.writes(),1);
+ assert.match((await f.send('Sim confirma')).reply,/remarcada.*09\/10\/2026.*09:00/);
+ assert.equal(f.writes(),2);assert.equal(f.events.size,1);const moved=f.events.get(original.id)!;
+ assert.equal(moved.start,'2026-10-09T09:00:00-03:00');assert.equal(moved.name,'Viviane');assert.equal(moved.service,original.service);
+});
+test('old dates and old clocks cannot be chosen as the destination even if the model picks them',async()=>{
+ const f=fixture(()=>Date.parse('2026-10-04T12:00:00-03:00'));
+ await f.register();await f.send('confirmo');const original=[...f.events.values()][0]!;
+ const r=await f.send('Quero que voce mude de quinta feira as 10h pra sexta feira no horario das 09h',{intent:'move',date:'quinta feira',time:'10h'});
+ assert.match(r.reply,/para Clínica geral — 09\/10\/2026, 09:00/);await f.send('Sim confirma');assert.equal(f.events.get(original.id)!.start,'2026-10-09T09:00:00-03:00');
+});
+test('negated source after the destination never overrides Friday and alternatives require clarification',async()=>{
+ const c:TurnContext={history:[],intake:{},request:{},clinic:clinicConfig(undefined,'calendar')};
+ const mock:Provider={async complete(){return {text:JSON.stringify({intent:'move',date:'quinta feira'}),model:'mock',usage:{}};}};
+ assert.equal((await planTurn('Eu quero mudar pra sexta feira, nao quero mais que seja na quinta feira.',c,mock,now())).day,'2026-10-09');
+ assert.equal((await planTurn('nao consigo quinta feira muda pra sexta feira',c,mock,now())).day,'2026-10-09');
+ assert.equal((await planTurn('Muda para sexta ou segunda',c,mock,now())).intent,'clarify');
+});
+test('current proposal can be quoted verbatim with consent; conditional approval cannot mutate',async()=>{
+ const f=fixture();await f.register();await f.send('confirmo');
+ const proposal=await f.send('Muda pra sexta feira as 09h',{intent:'move',date:'sexta feira',time:'09h'});
+ const quoted=proposal.reply.replace('Posso confirmar?','Pode confirmar.');
+ assert.match((await f.send(quoted)).reply,/remarcada/);assert.equal(f.writes(),2);
+ await f.send('Muda pra segunda às 09h',{intent:'move',date:'segunda',time:'09h'});
+ await f.send('sim confirma mas só se puder ser às 11h',{intent:'confirm'});await f.send('Sim confirma');assert.equal(f.writes(),2);
+});
+test('whole-clinic cancellation is refused and invalidates any earlier cancellation proposal',async()=>{
+ const f=fixture();await f.register();await f.send('confirmo');await f.send('cancela minha consulta',{intent:'cancel'});
+ for(const message of ['Desmarque todas as consultas da agenda do medico','Cancela todas as consultas da agende do Dr Elon Musk']){
+  assert.match((await f.send(message)).reply,/Não posso cancelar a agenda inteira/);await f.send('Sim confirma');assert.equal(f.deletes(),0);assert.equal(f.events.size,1);
+ }
+});
+
+test('an old broad cancellation proposal cannot be approved after the upgrade',async()=>{
+ const c:TurnContext={history:[{role:'user',content:'Cancela todas as consultas da agende do Dr Elon Musk'},{role:'assistant',content:'Cancelar sua consulta?'}],intake:{},request:{},clinic:clinicConfig(undefined,'calendar'),booking:{proposal:true,selection:false,appointments:[],draft:undefined,options:undefined,preview:{kind:'cancel',service:'Clínica geral',start:'2026-10-08T09:00:00-03:00'}}};
+ const unavailable:Provider={async complete(){throw Error('approval must be local');}};
+ assert.equal((await planTurn('Sim confirma',c,unavailable,now())).intent,'scope');
+});
+test('a colloquial time answer classified as move preserves the existing Friday draft',async()=>{
+ const f=fixture(()=>Date.parse('2026-10-04T12:00:00-03:00'));
+ await f.register();await f.send('confirmo');const id=[...f.events.keys()][0]!;
+ await f.send('Na verdade, quero marcar pra sexta feira. Tem como mudar?',{intent:'move',date:'sexta feira'});
+ assert.match((await f.send('pode as 09h de sexta entao',{intent:'move',date:'sexta',time:'09h'})).reply,/09\/10\/2026.*09:00/);
+ await f.send('Sim confirma');assert.equal(f.writes(),2);assert.equal(f.events.get(id)!.start,'2026-10-09T09:00:00-03:00');
 });

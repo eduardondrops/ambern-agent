@@ -12,7 +12,7 @@ export function naturalDate(value:string,now:number):string|null {
  if(text==='hoje')return today;if(/^(amanha|amanhã)$/.test(text))return addDays(today,1);
  if(/^(depois de amanha|depois d[ae] amanha)$/.test(text))return addDays(today,2);
  const weekdays=['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
- const week=text.replace(/-feira/g,'').match(/^(?:(proxim[ao]|n[ae] proxima|ness[ae]|est[ae]) )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?: (que vem|da semana que vem))?$/);
+ const week=text.replace(/(?:-| )feira/g,'').match(/^(?:(proxim[ao]|n[ae] proxima|ness[ae]|est[ae]) )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?: (que vem|da semana que vem))?$/);
  if(week){const day=new Date(today+'T12:00:00Z').getUTCDay();let diff=(weekdays.indexOf(week[2]!)-day+7)%7;if(week[3]==='da semana que vem')diff=7-((day+6)%7)+(weekdays.indexOf(week[2]!)+6)%7;else if(!diff)diff=7;return addDays(today,diff);}
  const dayOnly=text.match(/^(\d{1,2})$/);
  if(dayOnly){if(Number(dayOnly[1])<1||Number(dayOnly[1])>31)return null;let d=today.slice(0,8)+dayOnly[1]!.padStart(2,'0');if(d<today){const next=new Date(today+'T12:00:00Z');next.setUTCDate(1);next.setUTCMonth(next.getUTCMonth()+1);d=next.toISOString().slice(0,8)+dayOnly[1]!.padStart(2,'0');}return new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d?d:null;}
@@ -34,7 +34,7 @@ export function naturalTime(value:string):string|null {
  let hour=Number(m[1]);if(afternoon&&hour<12)hour+=12;if(morning&&hour===12)hour=0;
  return String(hour).padStart(2,'0')+':'+(m[2]??'00');
 }
-const yes=/^(sim(?:[, ]+(?:pode (?:ser|marcar|agendar|confirmar|cancelar)|confirmo))?|confirmo|confirmar|pode confirmar|pode (?:marcar|agendar|cancelar)|pode ser|fechado|isso mesmo|isso|isso ai|sou eu(?: mesmo)?|correto|ta bom|tudo bem|ok|combinado)$/;
+const yes=/^(sim(?:[, ]+(?:pode (?:ser|marcar|agendar|confirmar|cancelar)|confirma|confirmar|confirmo))?|confirma|confirmo|confirmar|pode confirmar|pode (?:marcar|agendar|cancelar)|pode ser|fechado|isso mesmo|isso|isso ai|sou eu(?: mesmo)?|correto|ta bom|tudo bem|ok|combinado)$/;
 const no=/^(nao(?:[, ]+(?:obrigad[oa]|confirmo|quero))?|desistir|deixa pra la|melhor nao|cancelar alteracao)$/;
 export function affirmative(message:string){const text=normalize(message).replace(/[,;]+/g,' ').replace(/\s+/g,' ').replace(/^(?:por favor |obrigad[oa] |claro |sim claro )/,'').replace(/ (?:por favor|obrigad[oa]|pra mim|para mim)$/,'').replace(/ (?:por favor|obrigad[oa])$/,'');return /^(confirmado|pode fechar|beleza|certo|perfeito|ta certo|esta certo|sim isso mesmo|isso pode confirmar)$/.test(text)||yes.test(text)||/^(?:sim )?pode (?:confirmar|agendar|marcar|cancelar)(?: sim)?$/.test(text);}
 const clarify=(c:DialogueContext):Interpretation=>({...c.proposal?{clearProposal:true}:{},reply:c.stage==='phone'?'Pode me informar seu telefone com DDD?':c.stage==='name'?'Como você se chama?':c.stage==='insurance'?'Você tem convênio ou o atendimento será particular?':c.stage==='identity'?'Esse cadastro é seu?':c.selection?'Qual das consultas da lista você quer alterar? Pode indicar o número.':c.proposal?'Antes de confirmar, preciso entender o que você quer ajustar: o dia, o horário ou o motivo? Vou preparar um novo resumo para você conferir.':c.draft&&!c.draft.service?'Qual atendimento você procura? Temos '+c.clinic.services.join(', ')+'.':c.draft?'Para qual dia e horário você gostaria? Também posso consultar os horários de um dia.':'Você quer marcar uma consulta, mudar uma que já está agendada ou cancelar?'});
