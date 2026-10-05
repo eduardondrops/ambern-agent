@@ -1,4 +1,13 @@
-# Status — v0.14.1 — 05/10/2026 UTC
+# Status — v0.14.2 — 05/10/2026 UTC
+
+## Atendimento administrativo sob estresse — v0.14.2
+
+- Relato espontâneo preservado literalmente como patient_report e no histórico, sem diagnóstico, perguntas clínicas ou escolha automática de especialidade. Novas reservas carregam metadado privado ambernReport na Google Agenda; título e push não exibem o relato. Limite de 900 bytes para o metadado.
+- Pergunta sobre atendimento infantil não pausa por mera menção de dor; público infantil não confirmado exige confirmação da equipe. Solicitações de orientação clínica e emergência preservam encaminhamento.
+- Cancelar/remarcar/listar localiza cadastro existente; telefone desconhecido não cria cadastro nem pede convênio. Desmarcar explícito prevalece sobre remarcar negado; nenhuma consulta é apagada sem confirmação.
+- Pergunta de serviço agora pede tipo de atendimento, sem perguntar motivo/queixa. Migração Lorenzo v2 atualiza apenas prompt em perfis v1, preservando edições administrativas.
+- Duas buscas de cadastro sem resultado ou duas respostas repetidas sem avanço pausam a IA. Handoff do secretário enfileira push genérico persistente para inscritos e aponta o painel, sem nome ou relato clínico. A pausa efetiva usa agent_finish_v2 já existente; entrega física depende de aparelho inscrito e não foi testada.
+- Validação: 155 testes, lint/typecheck e bundle Cloudflare. Testes cobrem relatos, reserva com nota, pediatria, cancelamento desconhecido, consentimento e migração. Não houve mutação de eventos reais; validação autenticada do playground permanece pendente.
 
 ## Correção de horário implícito — v0.14.1
 

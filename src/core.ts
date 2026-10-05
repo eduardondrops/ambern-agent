@@ -1,5 +1,6 @@
 import {readCatalog,catalogDecision,catalogReply} from './catalog.ts';
 import {readMemory,parseDecision,mergeMemory,collectionReply,memorySummary,localDecision} from './memory.ts';
+import {spontaneousReport,administrativeClinicalQuestion} from './clinical-boundaries.ts';
 import type {Memory} from './memory.ts';
 import type {BookingReply} from './booking.ts';
 export class AppError extends Error {
@@ -36,7 +37,7 @@ export async function respond(input: Input, repo: Repository, provider: Provider
     const text = input.message.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const emergency = /dor no peito|falta de ar|nao consigo respirar|desmaio/.test(text);
     const administrativeOnly=repo.playgroundSecretary===true;
-    const clinical=administrativeOnly&&/\b(dor|doendo|sangramento|sintoma|remedio|medicamento|diagnostico|exame|laudo|receita|dosagem|posso tomar|devo tomar|anestesia|inchaco|infeccao)\b/.test(text);
+    const clinical=administrativeOnly&&!spontaneousReport(input.message)&&!administrativeClinicalQuestion(input.message)&&/\b(dor|doendo|sangramento|sintoma|remedio|medicamento|diagnostico|exame|laudo|receita|dosagem|posso tomar|devo tomar|anestesia|inchaco|infeccao|fratura)\b/.test(text);
     const human = /humano|atendente|reembolso|cobranca|reclamacao/.test(text);
     if (!start.ai_enabled || emergency || human || clinical) {
       const reply = !start.ai_enabled ? '' : emergency

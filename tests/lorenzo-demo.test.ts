@@ -35,3 +35,11 @@ test('Ana rejects invasive questions and treatment recommendations, falling back
  for(const reply of bad){assert.equal(administrativeReplyAllowed(reply),false,reply);assert.equal(await speak(base,'clarify','quero agendar',[],{async complete(){return {text:JSON.stringify({reply}),model:'unsafe-test',usage:{}};}},lorenzoDemoConfig('calendar')),base);}
  for(const reply of ['Como você se chama?','Qual é seu telefone com DDD?','Você tem convênio ou será particular?','Você prefere avaliação ou retorno?','Para qual dia e horário deseja agendar?'])assert.equal(administrativeReplyAllowed(reply),true,reply);
 });
+
+test('Lorenzo v2 migration changes only prompt and preserves custom clinic settings',async()=>{
+ const storage=new Storage(),env={GOOGLE_CALENDAR_ID:'same-calendar',PLAYGROUND_DEMO_PROFILE:lorenzoProfileVersion};
+ const old={...lorenzoDemoConfig(env.GOOGLE_CALENDAR_ID),name:'Custom name',phone:'Custom phone',system_prompt:'old instructions'};
+ await storage.put('clinic-config',JSON.stringify(old));await storage.put('clinic-demo-profile','lorenzo-v1');
+ const connection=new GoogleCalendarConnection({storage},env);const config=(await (await connection.fetch(new Request('https://internal/configuration'))).json()).clinic;
+ assert.equal(config.name,old.name);assert.equal(config.phone,old.phone);assert.equal(config.system_prompt,anaLorenzoPrompt);assert.equal(config.professionals[0].calendar_id,env.GOOGLE_CALENDAR_ID);
+});

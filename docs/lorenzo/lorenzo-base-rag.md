@@ -49,3 +49,6 @@ O site é a referência mais recente para a apresentação profissional; não h�
 
 ## Informações operacionais da demo
 A agenda Google já conectada será usada como agenda demonstrativa do Lorenzo. Ela não é a agenda real dele. Eventos existentes são preservados e bloqueiam disponibilidade. Nenhuma conexão WhatsApp do profissional será ativada nesta fase. Pacientes devem ser fictícios.
+
+## Relatos espontâneos do paciente
+Registrar literalmente como relato do paciente, sem confirmar diagnóstico, indicar procedimento ou escolher especialidade. Não aprofundar com perguntas clínicas nem pausar só pela menção de uma queixa. Continuar com a etapa administrativa. Pedidos de orientação clínica e urgências mantêm encaminhamento próprio.

@@ -74,7 +74,7 @@ test('reported conversation stays on track and free language changes only the in
  let calls=0;const provider:Provider={async complete(messages){calls++;const input=messages.at(-1)!.content;const data=input.includes('transfere')?{intent:'move',date:'quarta',time:'16h'}:{intent:'cancel'};return {text:JSON.stringify(data),model:'mock',usage:{}};}};
  const f=fixture(false,provider);let ready=0;f.calendar.ready=async()=>{ready++;};
  await f.send('Quero marcar uma consulta.');await f.send('53999990001');await f.send('Eduardo');
- assert.match((await f.send('Não')).reply,/Qual o motivo/);assert.equal(ready,0);
+ assert.match((await f.send('Não')).reply,/Qual atendimento/);assert.equal(ready,0);
  assert.match((await f.send('Geral')).reply,/data e horário/);
  assert.match((await f.send('agendar')).reply,/data e horário/);
  assert.match((await f.send('depois de amanhã as 15h30')).reply,/domingo/);assert.equal(f.writes(),0);assert.equal(ready,0);
@@ -88,4 +88,14 @@ test('ambiguous change cannot later confirm an old proposal',async()=>{
  const f=fixture(false,{async complete(){return {text:'{"intent":"confirm"}',model:'bad-classifier',usage:{}};}});
  await f.register();assert.match((await f.send('pode ser, mas quero outro dia')).reply,/novo resumo/);
  await f.send('sim');assert.equal(f.writes(),0);
+});
+
+
+
+test('volunteered symptoms and administrative childcare questions reach secretary; clinical advice and emergency do not',async()=>{
+ let calls=0;const repo={playgroundSecretary:true,async begin(){return {status:'pending',run_id:randomUUID(),ai_enabled:true};},async booking(){calls++;return {reply:'administrativo'};},async finish(){},async fail(){}};
+ const provider:Provider={async complete(){throw Error('unexpected model');}};
+ for(const message of ['Estou com dor de dente','Meu filho está com dor de dente, você atende pediatria?'])assert.equal((await respond({message,contact:'web-test',request_id:randomUUID()},repo,provider)).reply,'administrativo');
+ assert.equal(calls,2);
+ for(const message of ['Estou com dor, que remédio devo tomar?','Estou com dor e não consigo respirar'])assert.equal((await respond({message,contact:'web-test',request_id:randomUUID()},repo,provider)).state,'handoff');assert.equal(calls,2);
 });

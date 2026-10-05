@@ -202,3 +202,29 @@ test('repeated misunderstandings pause for a human instead of producing an endle
 test('operator resume refreshes contextual history while durable patient and appointments remain',async()=>{
  const f=fixture();await f.register();await f.send('sim');f.resume();await f.send('oi');assert.equal(f.patients.size,1);assert.equal(f.events.size,1);assert.equal(f.writes(),1);
 });
+
+
+test('cancellation of an unknown registration skips insurance and never creates a patient',async()=>{
+ const f=fixture();
+ const m='Minha irmã marcou uma consulta para mim. Você consegue desmarcar?';
+ assert.match((await f.send(m)).reply,/telefone/);
+ const r=await f.send('53981020665');assert.match(r.reply,/Não localizei/);assert.doesNotMatch(r.reply,/convênio/);assert.equal(f.patients.size,0);assert.equal(f.writes(),0);assert.equal(f.deletes(),0);
+ assert.equal((await planTurn('seria particular, mas eu não quero remarcar por enquanto, eu só quero desmarcar a consulta que já está marcada.',{history:[],intake:{},request:{},clinic:clinicConfig(undefined,'calendar')},{async complete(){throw Error('unneeded');}},now())).intent,'cancel');
+});
+test('spontaneous patient report remains verbatim through booking and does not select a service',async()=>{
+ const f=fixture();
+ const report='Estou com uma Fraturas facial';
+ const r=await f.send(report);assert.match(r.reply,/Registrei seu relato/);assert.equal(r.state,undefined);
+ await f.send('11999990001');await f.send('Lia',{intent:'answer',name:'Lia'});await f.send('particular');
+ const proposal=await f.send('Quero Clínica geral segunda às 15h',{intent:'answer',service:'Clínica geral',date:'segunda',time:'15h'});assert.match(proposal.reply,/Posso confirmar/);assert.equal(f.writes(),0);
+ await f.send('confirmo');assert.equal([...f.events.values()][0]?.patient_report,report);
+});
+test('childcare availability question with a volunteered symptom does not pause the secretary',async()=>{
+ const f=fixture();const r=await f.send('Boa noite meu filho está com dor de dente e preciso de atendimento, você atende pediatria?');assert.equal(r.state,undefined);assert.match(r.reply,/infantil.*confirmado/);assert.equal(f.patients.size,0);
+});
+
+test('two unresolved registration attempts hand off and preserve the conversation',async()=>{
+ const f=fixture();await f.send('quero desmarcar minha consulta');
+ assert.equal((await f.send('53981020665')).state,undefined);
+ const r=await f.send('53981020666');assert.equal(r.state,'handoff');assert.match(r.reply,/duas tentativas/);assert.equal(f.patients.size,0);assert.equal(f.deletes(),0);
+});

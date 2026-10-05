@@ -35,7 +35,10 @@ export class GoogleCalendarConnection {
  private async clinic(){
   // Explicit deployment preset: apply once, preserving the connected calendar and all bookings.
   if(this.env.PLAYGROUND_DEMO_PROFILE===lorenzoProfileVersion&&await this.ctx.storage.get<string>('clinic-demo-profile')!==lorenzoProfileVersion){
-   const configured=clinicConfig(JSON.stringify(lorenzoDemoConfig(this.env.GOOGLE_CALENDAR_ID!)),this.env.GOOGLE_CALENDAR_ID!);
+   const preset=lorenzoDemoConfig(this.env.GOOGLE_CALENDAR_ID!);
+   const previous=await this.ctx.storage.get<string>('clinic-demo-profile');
+   const current=previous==='lorenzo-v1'?clinicConfig(await this.ctx.storage.get<string>('clinic-config'),this.env.GOOGLE_CALENDAR_ID!):undefined;
+   const configured=clinicConfig(JSON.stringify(current?{...current,system_prompt:preset.system_prompt}:preset),this.env.GOOGLE_CALENDAR_ID!);
    await this.ctx.storage.put('clinic-config',JSON.stringify(configured));await this.ctx.storage.put('clinic-demo-profile',lorenzoProfileVersion);
   }
   return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);
@@ -184,7 +187,7 @@ export class GoogleCalendarConnection {
   if(p?.ambernOwner!==owner||p?.ambernOrganization!==this.env.ORGANIZATION_ID||typeof event.etag!=='string'||typeof event.id!=='string'||typeof p?.ambernName!=='string'||typeof p?.ambernService!=='string'||typeof p?.ambernOperation!=='string'||!Number.isFinite(Date.parse(event.start?.dateTime))||!Number.isFinite(Date.parse(event.end?.dateTime)))throw new AppError('booking_external_change',409);
   // Refuse manual edits to the managed reason rather than silently overwrite them.
   if(Date.parse(event.end.dateTime)-Date.parse(event.start.dateTime)!==30*60000||event.summary!=='[DEMO Ambern] '+p.ambernService+' — '+p.ambernName)throw new AppError('booking_external_change',409);
-  return {id:event.id,name:p.ambernName,service:p.ambernService,start:event.start.dateTime,end:event.end.dateTime,etag:event.etag,operation:p.ambernOperation,...(p.ambernProfessional?{professional:p.ambernProfessional}:{})};
+  return {id:event.id,name:p.ambernName,service:p.ambernService,start:event.start.dateTime,end:event.end.dateTime,etag:event.etag,operation:p.ambernOperation,...(p.ambernProfessional?{professional:p.ambernProfessional}:{}),...(typeof p.ambernReport==='string'?{patient_report:p.ambernReport.slice(0,800)}:{})};
  }
  private calendarFor(professional?:string){if(!professional)return this.env.GOOGLE_CALENDAR_ID!;const p=this.activeClinic??clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);const found=p.professionals.find(p=>p.id===professional);if(!found)throw new AppError('booking_professional_unavailable',409);return found.calendar_id;}
  private async getAppointment(id:string,owner:string,professional?:string,calendar?:string){const a=this.decodeAppointment(await this.eventRequest('/'+encodeURIComponent(id),'GET',undefined,undefined,calendar||this.calendarFor(professional)),owner);if(a&&a.professional!==professional)throw new AppError('booking_external_change',409);return a;}
@@ -199,7 +202,7 @@ export class GoogleCalendarConnection {
   });
  }
  private async writeAppointment(value:Appointment,owner:string,create:boolean,etag?:string):Promise<Appointment>{
-  const body={...(create?{id:value.id}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation,...(value.professional?{ambernProfessional:value.professional}:{})}},...(create?{description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.',transparency:'opaque',reminders:{useDefault:false}}:{})};
+  const body={...(create?{id:value.id}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation,...(value.patient_report?{ambernReport:value.patient_report.slice(0,800)}:{}),...(value.professional?{ambernProfessional:value.professional}:{})}},...(create?{description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.',transparency:'opaque',reminders:{useDefault:false}}:{})};
   const event=await this.eventRequest(create?'?sendUpdates=none':'/'+encodeURIComponent(value.id)+'?sendUpdates=none',create?'POST':'PATCH',body,etag,this.calendarFor(value.professional));
   const result=this.decodeAppointment(event,owner);if(!result)throw new AppError('booking_uncertain',503);return result;
  }
@@ -264,7 +267,14 @@ export class GoogleCalendarConnection {
      const facts=await knowledgeFacts(patients,this.env.ORGANIZATION_ID!,this.env.AGENT_ID!,input.message);
      const turnClinic={...clinic,faq:[...clinic.faq,...(clinic.address?[{question:'Qual o endereço da clínica? Como chegar?',answer:'Endereço da clínica: '+clinic.address}]:[]),...(clinic.phone?[{question:'Qual o telefone da clínica?',answer:'Telefone da clínica: '+clinic.phone}]:[]),...facts]};
      const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,provider,patient=>makeEngine('patient-'+patient.id,patient));
-     return json(await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]));
+     const result=await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]);
+     if(result.state==='handoff'&&notificationNamespace(this.env)){
+      const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
+      const notice:PushNotice={id:input.request_id,title:'Ambern · atendimento humano',body:'Uma conversa precisa da equipe. Abra o painel para continuar o atendimento.',url:'/painel#conversations'};
+      if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);
+      await this.ctx.storage.put('push-outbox',outbox);await this.schedule();
+     }
+     return json(result);
     }
     return json(await makeEngine(input.contact).handle(input,readMemory(body.memory)));
    }
@@ -322,4 +332,3 @@ export async function calendarRoute(req:Request,env:CalendarEnv,ns?:CalendarName
  // Preserve the callback redirect and Set-Cookie for the browser, not the DO subrequest.
  return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action+url.search,{method:req.method,headers:req.headers,redirect:'manual'}));
 }
-
