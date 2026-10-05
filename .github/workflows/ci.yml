@@ -24,3 +24,15 @@ jobs:
       - run: SECRETARY_MULTI=1 node scripts/check-secretary-runtime.mjs
       - run: node scripts/check-playground-runtime.mjs
       - run: node scripts/check-webhook-runtime.mjs
+
+  production-health:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/check-production-health.mjs
