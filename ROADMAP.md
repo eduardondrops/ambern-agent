@@ -266,3 +266,11 @@ Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agen
 
 - Configurar convênios aceitos por clínica, com nomes e aliases (exemplos a confirmar pelo operador: Unimed e IPÊ). Guardar o nome informado; recusar convênio fora da lista e oferecer particular ou outro convênio, sem prometer cobertura.
 - Push Android próprio para novas confirmações: v0.11 implementa ativação e fila; a validação final exige recebimento em aparelho físico. Remarcação, cancelamento e handoff são próximos tipos de aviso, não ativos nesta entrega.
+
+## Incremento v0.17 — manutenção de múltiplas clínicas
+
+- [x] Central administrativa com provisionamento, preparação e ativação por clínica.
+- [x] Separação de configuração, credenciais de IA, RAG, conversa, Google OAuth e notificações.
+- [x] Localização exata e consulta de saldo/modelo OpenRouter.
+- [ ] Ativar novo fluxo Evolution por clínica com webhook próprio e validação real.
+- [ ] Contas de operadores com permissões individuais antes de disponibilizar a central a terceiros.

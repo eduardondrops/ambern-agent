@@ -1,3 +1,4 @@
+import {durableAgencyEnvironment} from './agency-runtime.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError} from './core.ts';
 import {playgroundSession} from './playground.ts';
@@ -13,10 +14,11 @@ export function notificationNamespace(env:Env):CalendarNamespace|undefined{retur
 export function notificationStub(env:Env,ns:CalendarNamespace){return ns.get(ns.idFromName('clinic-notifications:'+env.ORGANIZATION_ID));}
 export class ClinicNotifications {
  private tail:Promise<unknown>=Promise.resolve();
- constructor(private ctx:{storage:CalendarStorage},private env:Env,private transport:typeof fetch=(input,init)=>fetch(input,init),private now=Date.now){}
+ private readonly baseEnv:Env;
+ constructor(private ctx:{storage:CalendarStorage},private env:Env,private transport:typeof fetch=(input,init)=>fetch(input,init),private now=Date.now){this.baseEnv=env;}
  private serial<T>(fn:()=>Promise<T>):Promise<T>{const task=this.tail.then(fn);this.tail=task.catch(()=>undefined);return task;}
  fetch(req:Request){return this.serial(()=>this.handle(req));}
- alarm(){return this.serial(()=>this.drain());}
+ alarm(){return this.serial(async()=>{this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv);return this.drain();});}
  private async data():Promise<Data>{const saved=await this.ctx.storage.get<Data>('push');if(saved)return saved;const d={keys:await pushKeys(),devices:{},jobs:[]};await this.ctx.storage.put('push',d);return d;}
  private async save(d:Data){
   // Keep dedup markers for seven days; all delivery attempts expire within one day.
@@ -34,6 +36,7 @@ export class ClinicNotifications {
  }
  private async handle(req:Request){
   try{
+   this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv,req);
    const path=new URL(req.url).pathname,d=await this.data();
    if(path==='/status')return json({public_key:d.keys.publicKey,devices:Object.keys(d.devices).length,device_ids:Object.keys(d.devices),pending:d.jobs.flatMap(j=>j.deliveries).filter(x=>x.state==='pending').length,failed:d.jobs.flatMap(j=>j.deliveries).filter(x=>x.state==='failed').length,accepted:d.jobs.flatMap(j=>j.deliveries).filter(x=>x.state==='accepted').length});
    const body=await req.json() as any;
@@ -56,7 +59,7 @@ export class ClinicNotifications {
    }
    if(path==='/enqueue'){
     const notice=body as PushNotice;
-    if(!/^[a-zA-Z0-9-]{1,100}$/.test(notice.id)||notice.title.length>100||notice.body.length>300||!(notice.url.startsWith('https://calendar.google.com/calendar/')||/^\/painel(?:#[a-z]+)?$/.test(notice.url)))throw new AppError('push_invalid_notice',400);
+    if(!/^[a-zA-Z0-9-]{1,100}$/.test(notice.id)||notice.title.length>100||notice.body.length>300||!(notice.url.startsWith('https://calendar.google.com/calendar/')||(/^\/painel(?:#[a-z]+)?$/.test(notice.url)||notice.url==='/agencias?abrir='+this.env.AMBERN_AGENCY_ID+'&aba=agenda'||notice.url==='/agencias?abrir='+this.env.AMBERN_AGENCY_ID+'&aba=conversations')))throw new AppError('push_invalid_notice',400);
     await this.enqueue(d,notice);return json({queued:true});
    }
    return json({error:'not_found'},404);

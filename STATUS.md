@@ -1,3 +1,15 @@
+# Status — v0.17.0 — 05/10/2026 UTC
+
+## Central de clínicas, localização e diagnóstico de IA
+
+- `/agencias`: criar clínica em preparação, editar nome/modelo/chave própria/agenda base, abrir o painel e ativar após cadastro publicado e autorização Google com edição. Registro privado em Durable Object; criação atômica/idempotente de organização/agente no Supabase por RPC exclusivo service_role.
+- Contexto selecionado por cookie assinado; IDs de organização/agente são gerados no servidor. Cada clínica usa seu DO de configuração/OAuth/agenda, pacientes/conversas/RAG no Supabase com escopo próprio e fila de notificações própria. Novas clínicas não herdam credenciais ou perfil de demonstração da clínica principal. A clínica existente mantém seus IDs, conteúdo, OAuth e ambiente. Abas antigas enviam o contexto carregado e são bloqueadas quando a seleção mudou; não podem agir sobre outra clínica. Alarmes restauram o contexto do DO.
+- API keys ficam no armazenamento privado do servidor e não voltam em respostas públicas, HTML ou armazenamento do navegador. A central reutiliza o acesso administrativo Ambern; não representa contas individuais/ACLs por operador nem portal público de pacientes. Configuração de Evolution para novas clínicas e ativação do novo fluxo WhatsApp seguem pendentes.
+- Localização HTTPS Google Maps/Apple Maps/Waze validada, referência e preferência de envio na confirmação. Perguntas de endereço usam dados cadastrados; sem link o agente informa a pendência. URL é enviada literalmente sem reescrita generativa, clicável no playground e incluída em novos eventos/edições de calendário. Confirmação inicial inclui o mapa somente após sucesso da reserva; sem geocodificação ou endereço inferido.
+- Diagnóstico OpenRouter autenticado consulta `/key` e `/credits`, separa saldo de conta, limite/restante da chave, franquia gratuita quando informada e modelos configurado/fallback/último retornado. Sem chat completion para verificar saldo, sem exposição de rótulo/chave/erro bruto; resposta sem saldo é desconhecida, nunca zero presumido. Nenhum saldo positivo garante capacidade de um modelo gratuito. Modelo efetivo passa a ser registrado a partir desta versão.
+- Push de cancelamento/handoff abre a clínica correta via central. Desativar avisos remove somente a inscrição da clínica selecionada, preservando a assinatura do navegador para outras clínicas.
+- Validação local: 191 testes, lint/typecheck e bundle; Workerd com duas clínicas percorreu criação/replay, configuração, OAuth, ativação, localização, diagnóstico, RAG com escopo, bloqueio de abas e preservação da principal. APIs externas simuladas. Regressões Workerd de procedimentos/onboarding/agenda, notificações, playground e webhook aprovadas. Migration remota `20261005214737_agency_provisioning`, histórico local sincronizado, teste real service_role/authenticated/anon com rollback e advisor de segurança sem alertas. Nenhuma clínica fictícia ou evento de teste persistido na produção. Publicação e verificação real descritas após deploy.
+
 # Status — v0.16.0 — 05/10/2026 UTC
 
 ## Procedimentos e mapa operacional da clínica

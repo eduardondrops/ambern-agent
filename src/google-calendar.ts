@@ -8,6 +8,7 @@ import type {Patient} from './secretary.ts';
 import {notificationNamespace,notificationStub,type PushNotice} from './notifications.ts';
 import {clinicConfig} from './clinic-config.ts';
 import {ClinicSetup} from './onboarding.ts';
+import {durableAgencyEnvironment} from './agency-runtime.ts';
 import {ChatProvider} from './provider.ts';
 import {ConversationalSecretary} from './conversation.ts';
 import {SupabaseRepository} from './repository.ts';
@@ -31,7 +32,8 @@ type Pending={state:string;expires:number};
 export class GoogleCalendarConnection {
  private activeClinic:ReturnType<typeof clinicConfig>|undefined;
  private tail:Promise<unknown>=Promise.resolve();
- constructor(private ctx:{storage:CalendarStorage},private env:CalendarEnv,private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
+ private readonly baseEnv:CalendarEnv;
+ constructor(private ctx:{storage:CalendarStorage},private env:CalendarEnv,private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){this.baseEnv=env;}
  private repository(){return new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);}
  private async clinic(){
   // Explicit deployment preset: apply once, preserving the connected calendar and all bookings.
@@ -42,7 +44,7 @@ export class GoogleCalendarConnection {
    const configured=clinicConfig(JSON.stringify(current?{...current,system_prompt:preset.system_prompt}:preset),this.env.GOOGLE_CALENDAR_ID!);
    await this.ctx.storage.put('clinic-config',JSON.stringify(configured));await this.ctx.storage.put('clinic-demo-profile',lorenzoProfileVersion);
   }
-  return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);
+  return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!,this.env.AMBERN_AGENCY_STATUS==='draft');
  }
  private operations(){return new OperationsService(this.ctx.storage,{
   verify:a=>this.getAppointment(a.id,a.owner,a.professional,a.calendar_id),
@@ -66,7 +68,7 @@ export class GoogleCalendarConnection {
   if(!notificationNamespace(this.env)||kind==='reason')return;
   const time=new Date(value.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}),eid=Buffer.from(value.id+' '+(calendar||this.calendarFor(value.professional))).toString('base64url');
   const title=kind==='create'?'Nova consulta confirmada':kind==='move'?'Consulta remarcada':'Consulta cancelada';
-  const notice:PushNotice={id:value.operation,appointment_id:value.id,title:'Ambern · '+title,body:time+' (São Paulo). Toque para consultar.',url:kind==='cancel'?'/painel#agenda':'https://calendar.google.com/calendar/event?eid='+eid};
+  const notice:PushNotice={id:value.operation,appointment_id:value.id,title:'Ambern · '+title,body:time+' (São Paulo). Toque para consultar.',url:kind==='cancel'?(this.env.AMBERN_AGENCY_ID?'/agencias?abrir='+this.env.AMBERN_AGENCY_ID+'&aba=agenda':'/painel#agenda'):'https://calendar.google.com/calendar/event?eid='+eid};
   const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
   if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);await this.ctx.storage.put('push-outbox',outbox);
  }
@@ -132,6 +134,7 @@ export class GoogleCalendarConnection {
  }
  alarm(){
   const task=this.tail.then(async()=>{
+   this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv);
    this.activeClinic=await this.clinic();
    const oauth=await this.ctx.storage.get<Pending>('pending');if(oauth&&oauth.expires<=Date.now())await this.ctx.storage.delete('pending');
    const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox'),ns=notificationNamespace(this.env);
@@ -213,15 +216,17 @@ export class GoogleCalendarConnection {
   });
  }
  private async writeAppointment(value:Appointment,owner:string,create:boolean,etag?:string):Promise<Appointment>{
-  const body={...(create?{id:value.id}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation,ambernDuration:String(Math.round((Date.parse(value.end)-Date.parse(value.start))/60000)),ambernProcedure:value.procedure??null,ambernProcedureName:value.procedure_name??null,ambernInsurance:value.procedure?String(value.insurance===true):null,ambernInsuranceName:value.insurance_name??null,...(value.patient_report?{ambernReport:value.patient_report.slice(0,800)}:{}),...(value.professional?{ambernProfessional:value.professional}:{})}},description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.'+(value.procedure_name?' Avaliação solicitada sobre: '+value.procedure_name+'. Profissional: '+(this.activeClinic?.professionals.find(p=>p.id===value.professional)?.name||value.professional)+'. Modalidade: '+(value.insurance?value.insurance_name||'convênio':'particular')+'. Cobertura não confirmada.':''),...(create?{transparency:'opaque',reminders:{useDefault:false}}:{})};
+  const body={...(create?{id:value.id}:{}),...(this.activeClinic?.location?.maps_url||this.activeClinic?.address?{location:this.activeClinic.location?.maps_url||this.activeClinic.address}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation,ambernDuration:String(Math.round((Date.parse(value.end)-Date.parse(value.start))/60000)),ambernProcedure:value.procedure??null,ambernProcedureName:value.procedure_name??null,ambernInsurance:value.procedure?String(value.insurance===true):null,ambernInsuranceName:value.insurance_name??null,...(value.patient_report?{ambernReport:value.patient_report.slice(0,800)}:{}),...(value.professional?{ambernProfessional:value.professional}:{})}},description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.'+(value.procedure_name?' Avaliação solicitada sobre: '+value.procedure_name+'. Profissional: '+(this.activeClinic?.professionals.find(p=>p.id===value.professional)?.name||value.professional)+'. Modalidade: '+(value.insurance?value.insurance_name||'convênio':'particular')+'. Cobertura não confirmada.':''),...(create?{transparency:'opaque',reminders:{useDefault:false}}:{})};
   const event=await this.eventRequest(create?'?sendUpdates=none':'/'+encodeURIComponent(value.id)+'?sendUpdates=none',create?'POST':'PATCH',body,etag,this.calendarFor(value.professional));
   const result=this.decodeAppointment(event,owner);if(!result)throw new AppError('booking_uncertain',503);return result;
  }
  private async handle(req:Request):Promise<Response>{
   const action=new URL(req.url).pathname;
-  this.activeClinic=await this.clinic();
   let callbackOrigin:string|undefined;
   try{
+   this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv,req);
+   this.activeClinic=await this.clinic();
+   if(action==='/llm-status')return json(await this.ctx.storage.get('last-llm-model')??null);
    if(action==='/operations'){
     await this.backfill();await this.operations().tick();await this.schedule();return json({...await this.operations().snapshot(),pending_deletions:await this.privacy().pending()});
    }
@@ -286,11 +291,12 @@ export class GoogleCalendarConnection {
      if(!pendingBooking?.proposal&&!pendingBooking?.draft&&(affirmative(input.message)||/^(confirmo (?:minha )?presenca|vou sim|estarei ai|estarei presente|pode confirmar minha presenca)[.!]?$/i.test(input.message.normalize('NFD').replace(/[\u0300-\u036f]/g,'')))&&await this.operations().confirmPresence(input.contact)){await this.schedule();return json({reply:'Obrigada! Sua presença está confirmada. Até a consulta.'});}
      const facts=await knowledgeFacts(patients,this.env.ORGANIZATION_ID!,this.env.AGENT_ID!,input.message);
      const turnClinic={...clinic,faq:[...clinic.faq,...(clinic.address?[{question:'Qual o endereço da clínica? Como chegar?',answer:'Endereço da clínica: '+clinic.address}]:[]),...(clinic.phone?[{question:'Qual o telefone da clínica?',answer:'Telefone da clínica: '+clinic.phone}]:[]),...facts]};
-     const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,provider,patient=>makeEngine('patient-'+patient.id,patient));
+     const tracked={complete:async(...args:Parameters<ChatProvider['complete']>)=>{const result=await provider.complete(...args);await this.ctx.storage.put('last-llm-model',{model:result.model,at:new Date().toISOString()});return result;}};
+     const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,tracked,patient=>makeEngine('patient-'+patient.id,patient));
      const result=await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]);
      if(result.state==='handoff'&&notificationNamespace(this.env)){
       const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
-      const notice:PushNotice={id:input.request_id,title:'Ambern · atendimento humano',body:'Uma conversa precisa da equipe. Abra o painel para continuar o atendimento.',url:'/painel#conversations'};
+      const notice:PushNotice={id:input.request_id,title:'Ambern · atendimento humano',body:'Uma conversa precisa da equipe. Abra o painel para continuar o atendimento.',url:this.env.AMBERN_AGENCY_ID?'/agencias?abrir='+this.env.AMBERN_AGENCY_ID+'&aba=conversations':'/painel#conversations'};
       if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);
       await this.ctx.storage.put('push-outbox',outbox);await this.schedule();
      }

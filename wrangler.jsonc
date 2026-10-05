@@ -36,6 +36,10 @@
       {
         "name": "CLINIC_NOTIFICATIONS",
         "class_name": "ClinicNotifications"
+      },
+      {
+        "name": "AMBERN_DIRECTORY",
+        "class_name": "AgencyDirectory"
       }
     ]
   },
@@ -57,7 +61,12 @@
       "new_sqlite_classes": [
         "ClinicNotifications"
       ]
+    },
+    {
+      "tag": "v4-agency-directory",
+      "new_sqlite_classes": [
+        "AgencyDirectory"
+      ]
     }
   ]
 }
-

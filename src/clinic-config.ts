@@ -1,10 +1,11 @@
+import {validMapsURL} from './location.ts';
 import {AppError} from './core.ts';
 import {validProcedures,procedureIssues,type Procedure} from './procedures.ts';
 export type DayHours={day:number;open:number;close:number};
 export type Professional={id:string;name:string;calendar_id:string;services?:string[];hours_by_day?:DayHours[]};
-export type ClinicConfig={procedures?:Procedure[];name:string;services:string[];professionals:Professional[];hours:{weekdays:number[];open:number;close:number};faq:{question:string;answer:string}[];assistant_name?:string;system_prompt?:string;photo?:string;address?:string;phone?:string;hours_by_day?:DayHours[];tone?:'warm'|'neutral'|'formal';service_details?:{name:string;duration_minutes:number;price?:string}[];payment?:{private_allowed:boolean;insurance_mode:'unconfigured'|'listed'|'none';accepted:{name:string;aliases:string[]}[]};appointment_rules?:{buffer_minutes:number;min_notice_minutes:number;horizon_days:number;cancel_notice_hours:number;move_notice_hours:number};reception?:{ask_payment:boolean;reminders_24h:boolean;handoff_triggers:string[]}};
+export type ClinicConfig={location?:{maps_url:string;send_on_confirmation:boolean;reference:string};procedures?:Procedure[];name:string;services:string[];professionals:Professional[];hours:{weekdays:number[];open:number;close:number};faq:{question:string;answer:string}[];assistant_name?:string;system_prompt?:string;photo?:string;address?:string;phone?:string;hours_by_day?:DayHours[];tone?:'warm'|'neutral'|'formal';service_details?:{name:string;duration_minutes:number;price?:string}[];payment?:{private_allowed:boolean;insurance_mode:'unconfigured'|'listed'|'none';accepted:{name:string;aliases:string[]}[]};appointment_rules?:{buffer_minutes:number;min_notice_minutes:number;horizon_days:number;cancel_notice_hours:number;move_notice_hours:number};reception?:{ask_payment:boolean;reminders_24h:boolean;handoff_triggers:string[]}};
 export const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[.!?]+$/,'');
-const fields=['assistant_name','system_prompt','photo','address','phone','hours_by_day','tone','service_details','payment','appointment_rules','reception','procedures'] as const;
+const fields=['assistant_name','system_prompt','photo','address','phone','hours_by_day','tone','service_details','payment','appointment_rules','reception','procedures','location'] as const;
 // Operator-only configuration; calendars and scheduling rules never come from RAG or patient input.
 export function clinicConfig(raw:string|undefined,calendar:string,draft=false):ClinicConfig {
  const fallback:ClinicConfig={name:'Clínica Aurora · teste administrativo',services:['Avaliação bucomaxilofacial','Retorno de cirurgia','Dermatologia','Clínica geral'],professionals:[{id:'principal',name:'Dr Elon Musk — fictício',calendar_id:calendar}],hours:{weekdays:[1,2,3,4,5],open:480,close:1080},faq:[]};
@@ -19,6 +20,7 @@ export function clinicConfig(raw:string|undefined,calendar:string,draft=false):C
   if(!c.hours||!Array.isArray(c.hours.weekdays)||c.hours.weekdays.length<(draft?0:1)||c.hours.weekdays.length>7||new Set(c.hours.weekdays).size!==c.hours.weekdays.length||c.hours.weekdays.some(d=>!integer(d,0,6))||!integer(c.hours.open,0,1439,15)||!integer(c.hours.close,15,1440,15)||(!draft&&c.hours.open>=c.hours.close))throw Error();
   if(!Array.isArray(c.faq)||c.faq.length>50||c.faq.some(f=>!f||!str(f.question,200)||!str(f.answer,800)))throw Error();
   if(c.assistant_name!==undefined&&!str(c.assistant_name,50)||c.system_prompt!==undefined&&!str(c.system_prompt,4000,true)||c.address!==undefined&&!str(c.address,300,true)||c.phone!==undefined&&!str(c.phone,40,true))throw Error();
+  if(c.location!==undefined&&(!c.location||typeof c.location.send_on_confirmation!=='boolean'||!str(c.location.reference,180,true)||(c.location.maps_url!==''&&!validMapsURL(c.location.maps_url))))throw Error();
   if(c.photo!==undefined&&c.photo!==''&&!validPhoto(c.photo))throw Error();
   if(c.hours_by_day!==undefined&&!dayHours(c.hours_by_day))throw Error();
   if(c.tone!==undefined&&!['warm','neutral','formal'].includes(c.tone))throw Error();

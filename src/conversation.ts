@@ -6,12 +6,13 @@ import {normalizePhone,type Patient,type PatientRepository} from './secretary.ts
 import type {BookingCommand,BookingEngine,BookingReply} from './booking.ts';
 import type {CalendarStorage} from './google-calendar.ts';
 import type {Memory} from './memory.ts';
+import {locationReply} from './location.ts';
 import {matchProcedures,procedureEligibility,procedurePayment} from './procedures.ts';
 import {spontaneousReport,administrativeClinicalQuestion,clinicalAdviceRequest} from './clinical-boundaries.ts';
 
 type Intent='scope'|'book'|'answer'|'move'|'reason'|'cancel'|'list'|'confirm'|'reject'|'greeting'|'thanks'|'info'|'clarify'|'handoff';
 type Slots={procedure?:string;name?:string;phone?:string;insurance?:boolean;insurance_name?:string;service?:string;day?:string;time?:string;period?:'morning'|'afternoon';professional?:string;patient_report?:string};
-export type TurnPlan=Slots & {intent:Intent;topic?:'services'|'professionals'|'hours'|'policy'|'memory'|'faq'|'arrival'|'children';faq?:number;selection?:number;slot?:number};
+export type TurnPlan=Slots & {intent:Intent;topic?:'services'|'professionals'|'hours'|'policy'|'memory'|'faq'|'arrival'|'children'|'location';faq?:number;selection?:number;slot?:number};
 type Context=Awaited<ReturnType<BookingEngine['context']>>;
 type Session={procedure_offer?:string;patient?:Patient;candidate?:Patient;phone?:string;name?:string;insurance?:boolean;pending?:string;version?:number;lastReply?:string;history?:Message[];intake?:Slots;task?:'book'|'move'|'reason'|'cancel'|'list';request?:Slots;clarifications?:number;failedAttempts?:number;needsReset?:boolean};
 export type TurnContext={procedure_offer?:string;history:Message[];intake:Slots;task?:string;request:Slots;patient?:Pick<Patient,'name'|'insurance'>;candidate?:string;payment_pending?:boolean;booking?:Context;clinic:ClinicConfig};
@@ -29,6 +30,7 @@ export function compactHistory(history:Message[],count=6,budget=4800):Message[]{
 }
 function localPlan(message:string,c:TurnContext,now:number):TurnPlan|null {
  const text=normalize(message);
+ if(/localizacao|endereco|como chegar|onde fica|onde (?:e|eh|esta) (?:a clinica|o consultorio)|(?:manda|envia|envi).*\b(?:mapa|localizacao)\b/.test(text))return {intent:'info',topic:'location'};
  if(c.clinic.reception?.handoff_triggers.some(t=>text.includes(normalize(t))))return {intent:'handoff'};
  if(/^(particular|sem convenio|nao tenho(?: convenio)?)$/.test(text))return {intent:'answer',insurance:false};
  if(c.payment_pending&&!c.booking?.proposal&&c.clinic.payment?.insurance_mode==='none'&&affirmative(message))return {intent:'answer',insurance:false};
@@ -245,6 +247,8 @@ export function administrativeReplyAllowed(reply:string):boolean {
 }
 // Calendar results never pass through a generative rewriter. Only conversational turns do.
 export async function speak(base:string,kind:ReplyKind,message:string,history:Message[],provider:Provider,clinic?:ClinicConfig):Promise<string>{
+ // A configured location must reach the patient verbatim, without a model dropping its URL.
+ if(/https?:\/\//.test(base))return base;
  try{
   const result=await provider.complete([{role:'system',content:`Você é ${clinic?.assistant_name||'Ana'}, secretária virtual de um consultório brasileiro. Converse com naturalidade, atenção e concisão, em 1 a 3 frases. Responda à última fala e faça apenas a pergunta necessária. Não anuncie um menu de funções, não exija palavras-chave, não diga "paciente de teste" a cada turno. Não repita saudação ou apresentação se já conversamos. Use o nome sem repetir excessivamente.
 Nunca faça anamnese: não pergunte sintomas, intensidade/duração de dor, doenças, gravidez, alergias, medicamentos, exames, fotos, documentos ou dados financeiros. Não recomende medicamentos, tratamentos ou procedimentos. Pergunte somente dados administrativos necessários ao agendamento.
@@ -412,6 +416,7 @@ export class ConversationalSecretary {
  }
  private nextIntake(i:Slots){return !i.phone?'Qual é seu telefone com DDD?':!i.name?'Como você se chama?':i.insurance===undefined?'Você tem convênio ou será particular?':'Podemos continuar com a consulta.';}
  private information(p:TurnPlan,s:Session,message:string){
+  if(p.topic==='location')return locationReply(this.clinic);
   if(/duracao|quanto tempo|demora|minutos/.test(normalize(message)))return this.clinic.services.filter(name=>!p.service||p.service===name).map(name=>name+': '+serviceDuration(this.clinic,name)+' minutos').join('; ')+'.';
   if(p.topic==='policy'||/valor|preco|custa|custo/.test(normalize(message))||this.clinic.payment&&/convenio|plano de saude/.test(normalize(message))){
    if(/valor|preco|custa|custo/.test(normalize(message))){const prices=this.clinic.service_details?.filter(d=>d.price?.trim()&&(!s.request?.service||d.name===s.request.service));return prices?.length?prices.map(d=>d.name+': '+d.price).join('; ')+'.':'Os valores precisam ser confirmados com a equipe.';}

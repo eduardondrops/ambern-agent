@@ -1,3 +1,7 @@
+import {agenciesRoute} from './agencies.ts';
+import {agencyEnvironment,selectedAgency} from './agency-runtime.ts';
+import {agencyAsset} from './agency-ui.ts';
+export {AgencyDirectory} from './agencies.ts';
 import {panelRoute} from './panel.ts';
 import {panelAsset} from './panel-ui.ts';
 import {notificationsRoute} from './notifications.ts';
@@ -75,11 +79,21 @@ export class WhatsAppConversation {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    const clean=new Headers(request.headers);clean.delete('x-ambern-context');request=new Request(request,{headers:clean});
+    const rootEnv=env;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.16.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.17.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
+      if(path.startsWith('/api/agencies/'))return agenciesRoute(request,rootEnv);
+      const macro=request.method==='GET'?agencyAsset(path):null;if(macro)return macro;
+      if((env as any).AMBERN_DIRECTORY&&path!=='/api/playground/session'){const id=selectedAgency(request,env.AGENT_TEST_TOKEN??'');if(!id)return Response.json({error:'invalid_agency_selection'},{status:401});try{env=await agencyEnvironment(id,rootEnv);}catch{return Response.json({error:'agency_not_found'},{status:404});}}
+      if((rootEnv as any).AMBERN_DIRECTORY&&/^\/api\/(?:panel|playground|calendar|notifications)\//.test(path)&&path!=='/api/playground/session'&&path!=='/api/calendar/callback'){
+        const expected=request.headers.get('x-ambern-agency-id'),selected=env.AMBERN_AGENCY_ID;
+        if(expected&&expected!==selected||request.method!=='GET'&&!expected)return Response.json({error:'agency_context_changed'},{status:409,headers:{'Cache-Control':'no-store'}});
+      }
+      if(env.AMBERN_AGENCY_STATUS==='draft'&&['/api/playground/messages','/api/agent/test'].includes(path))return Response.json({error:'agency_not_active'},{status:409});
       if(path.startsWith('/api/panel/'))return panelRoute(request,env);
       const panel=request.method==='GET'?panelAsset(path):null;if(panel)return panel;
       if(path.startsWith('/api/notifications/'))return notificationsRoute(request,env);
@@ -104,4 +118,3 @@ export default {
     return handler(request);
   },
 };
-

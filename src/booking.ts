@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {clinicHours,appointmentRules,serviceDuration,type ClinicConfig} from './clinic-config.ts';
+import {locationReply} from './location.ts';
 import {procedureEligibility} from './procedures.ts';
 import {AppError} from './core.ts';
 import type {Input} from './core.ts';
@@ -93,7 +94,7 @@ export class BookingEngine {
    state.appointment=a;if(clinic)state.appointments=[...(state.appointments??[]).filter(e=>e.id!==a.id),a];delete state.operation;
    if(clinic)clearJournal=true;delete state.proposal;delete state.draft;delete state.options;
    const prefix=p.draft.kind==='create'?'Consulta de demonstração confirmada':p.draft.kind==='reason'?'Motivo atualizado; data e horário preservados':'Consulta remarcada; motivo preservado';
-   return save(clinic?(p.draft.kind==='create'?'Sua consulta está confirmada':p.draft.kind==='reason'?'Motivo atualizado, mantendo o dia e o horário':'Sua consulta foi remarcada')+': '+describe(a)+'.':prefix+': '+describe(a)+'. Identificador do evento: '+a.id+'.');
+   return save(clinic?(p.draft.kind==='create'?'Sua consulta está confirmada':p.draft.kind==='reason'?'Motivo atualizado, mantendo o dia e o horário':'Sua consulta foi remarcada')+': '+describe(a)+'.'+(p.draft.kind==='create'&&clinic.location?.send_on_confirmation&&clinic.location.maps_url?'\n'+locationReply(clinic):''):prefix+': '+describe(a)+'. Identificador do evento: '+a.id+'.');
   };
   if(/^(quais servicos|quais servicos voces tem|quais especialidades|quais especialidades voces tem)$/.test(text))return save('Para agendamento na agenda de demonstração DR ELON MUSK: '+services.join(', ')+'. Todos duram 30 minutos. Segunda a sexta, das 08h às 18h, fuso São Paulo. Use dados fictícios.');
   // An interrupted write is reconciled by its stored operation marker. Never blindly resend it.

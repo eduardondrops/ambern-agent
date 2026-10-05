@@ -3,15 +3,15 @@ export const notificationsJS=String.raw`
 (()=>{
  const $=id=>document.getElementById(id);let registration=null;
  const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
- const messages={unauthorized:'Entre no playground para ativar os avisos.',push_not_configured:'Notificações aguardando publicação.',push_invalid_subscription:'Use o Chrome atualizado no Android para ativar este aparelho.',push_device_limit:'Limite de 10 aparelhos atingido. Desative um aparelho antes de continuar.',push_device_missing:'Ative novamente este aparelho antes de testar.',rate_limited:'Aguarde um minuto antes de enviar outro teste.'};
- async function api(action,body){const r=await fetch('/api/notifications/'+action,{method:body?'POST':'GET',credentials:'same-origin',headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(messages[d.error]||'Não foi possível concluir. Tente novamente.');return d;}
+ const messages={unauthorized:'Entre no playground para ativar os avisos.',push_not_configured:'Notificações aguardando publicação.',push_invalid_subscription:'Use o Chrome atualizado no Android para ativar este aparelho.',push_device_limit:'Limite de 10 aparelhos atingido. Desative um aparelho antes de continuar.',push_device_missing:'Ative novamente este aparelho antes de testar.',agency_context_changed:'Outra clínica foi aberta. Recarregue esta página antes de alterar os avisos.',rate_limited:'Aguarde um minuto antes de enviar outro teste.'};
+ async function api(action,body){const r=await fetch('/api/notifications/'+action,{method:body?'POST':'GET',credentials:'same-origin',headers:{'Content-Type':'application/json',...(globalThis.ambernAgencyID?{'X-Ambern-Agency-ID':globalThis.ambernAgencyID}:{})},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(messages[d.error]||'Não foi possível concluir. Tente novamente.');return d;}
  const decode=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
  async function deviceId(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s.endpoint)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
  async function reg(){registration=registration||await navigator.serviceWorker.register('/notifications-sw.js',{scope:'/'});return navigator.serviceWorker.ready;}
  function busy(b){for(const id of ['push-enable','push-test','push-disable'])$(id).disabled=b;}
  async function status(){
   if(!supported){$('push-status').textContent='Este navegador não oferece notificações. Abra no Chrome do Android.';busy(true);return;}
-  try{const data=await api('status');const r=await navigator.serviceWorker.getRegistration('/');const sub=r?await r.pushManager.getSubscription():null;const active=sub&&data.device_ids.includes(await deviceId(sub))&&Notification.permission==='granted';$('push-test').hidden=!active;$('push-disable').hidden=!sub;$('push-enable').textContent=active?'Atualizar ativação':'Ativar neste celular';$('push-status').textContent=(active?'Este aparelho está cadastrado. ':'Ative as notificações neste aparelho. ')+(data.failed?'Há '+data.failed+' envio(s) com falha; teste este celular.':data.pending?'Há avisos aguardando envio.':'');}catch(e){$('push-status').textContent=e.message;}
+  try{const data=await api('status');const r=await navigator.serviceWorker.getRegistration('/');const sub=r?await r.pushManager.getSubscription():null;const active=sub&&data.device_ids.includes(await deviceId(sub))&&Notification.permission==='granted';$('push-test').hidden=!active;$('push-disable').hidden=!active;$('push-enable').textContent=active?'Atualizar ativação':'Ativar neste celular';$('push-status').textContent=(active?'Este aparelho está cadastrado. ':'Ative as notificações neste aparelho. ')+(data.failed?'Há '+data.failed+' envio(s) com falha; teste este celular.':data.pending?'Há avisos aguardando envio.':'');}catch(e){$('push-status').textContent=e.message;}
  }
  $('push-enable').addEventListener('click',async()=>{
   busy(true);try{
@@ -24,7 +24,7 @@ export const notificationsJS=String.raw`
   }catch(e){$('push-status').textContent=e.message;}finally{busy(false);}
  });
  $('push-test').addEventListener('click',async()=>{busy(true);try{const sub=await(await reg()).pushManager.getSubscription();if(!sub)throw Error('Ative este aparelho primeiro.');await api('test',{id:await deviceId(sub)});$('push-status').textContent='Teste colocado na fila. Confira a notificação no Android; o envio não comprova que ela foi exibida.';}catch(e){$('push-status').textContent=e.message;}finally{busy(false);}});
- $('push-disable').addEventListener('click',async()=>{busy(true);try{const sub=await(await reg()).pushManager.getSubscription();if(sub){await api('unsubscribe',{id:await deviceId(sub)});await sub.unsubscribe();}await status();$('push-status').textContent='Notificações desativadas neste aparelho.';}catch(e){$('push-status').textContent=e.message;}finally{busy(false);}});
+ $('push-disable').addEventListener('click',async()=>{busy(true);try{const sub=await(await reg()).pushManager.getSubscription();if(sub){await api('unsubscribe',{id:await deviceId(sub)});}await status();$('push-status').textContent='Notificações desativadas neste aparelho.';}catch(e){$('push-status').textContent=e.message;}finally{busy(false);}});
  document.addEventListener('ambern-authenticated',status);
 })();
 `;

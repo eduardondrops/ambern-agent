@@ -1,3 +1,4 @@
+import {providerStatus} from './provider-status.ts';
 import {knowledgeDocument} from './knowledge.ts';
 import {AppError} from './core.ts';
 import {playgroundSession} from './playground.ts';
@@ -17,10 +18,12 @@ export async function panelRoute(req:Request,env:Env,transport:typeof fetch=(inp
  const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
  const call=(action:string,body?:unknown)=>{if(!ns)throw new AppError('calendar_not_configured',503);return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action,{method:body===undefined?'GET':'POST',...(body===undefined?{}:{body:JSON.stringify(body)})}));};
  try{
+  if(path==='context'&&req.method==='GET')return json({agency_id:env.AMBERN_AGENCY_ID||'primary',status:env.AMBERN_AGENCY_STATUS||'active'});
   if(path==='overview'&&req.method==='GET'){
    const [conversations,appointments,calendar,push]=await Promise.all([repo.rpc('operations_conversations',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_offset:Math.max(0,Number(url.searchParams.get('offset'))||0)}),call('operations').then(r=>r.json()),calendarRoute(new Request(url.origin+'/api/calendar/status',{headers:req.headers}),env,ns).then(r=>r.json()),notificationsRoute(new Request(url.origin+'/api/notifications/status',{headers:req.headers}),env).then(r=>r.json())]);
    return json({conversations,...appointments as object,calendar,push,identity:'Ambern · acesso administrativo',channel:'playground',whatsapp:env.EVOLUTION_API_URL&&env.EVOLUTION_INSTANCE?'configured':'missing',model:env.PLAYGROUND_LLM_MODEL??env.OPENROUTER_MODEL});
   }
+  if(path==='ai-status'&&req.method==='GET'){const [status,last]=await Promise.all([providerStatus(env,transport),call('llm-status').then(r=>r.ok?r.json():null).catch(()=>null)]);return json({...status,last_model:(last as any)?.model??null,last_model_at:(last as any)?.at??null});}
   if(path==='onboarding'&&req.method==='GET')return call('onboarding');
   if(path==='configuration'&&req.method==='GET')return call('configuration');
   if(path==='knowledge'&&req.method==='GET')return json({documents:await repo.select('clinic_knowledge_documents',{select:'id,name,created_at',agent_id:'eq.'+env.AGENT_ID,order:'created_at.desc',limit:'30'})});
