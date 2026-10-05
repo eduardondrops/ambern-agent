@@ -1,3 +1,4 @@
+import {lorenzoDemoConfig,lorenzoProfileVersion} from './lorenzo-demo.ts';
 import {storageEntries} from './storage-entries.ts';
 import {ConversationPrivacy} from './privacy.ts';
 import {knowledgeFacts} from './knowledge.ts';
@@ -31,7 +32,14 @@ export class GoogleCalendarConnection {
  private tail:Promise<unknown>=Promise.resolve();
  constructor(private ctx:{storage:CalendarStorage},private env:CalendarEnv,private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
  private repository(){return new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);}
- private async clinic(){return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);}
+ private async clinic(){
+  // Explicit deployment preset: apply once, preserving the connected calendar and all bookings.
+  if(this.env.PLAYGROUND_DEMO_PROFILE===lorenzoProfileVersion&&await this.ctx.storage.get<string>('clinic-demo-profile')!==lorenzoProfileVersion){
+   const configured=clinicConfig(JSON.stringify(lorenzoDemoConfig(this.env.GOOGLE_CALENDAR_ID!)),this.env.GOOGLE_CALENDAR_ID!);
+   await this.ctx.storage.put('clinic-config',JSON.stringify(configured));await this.ctx.storage.put('clinic-demo-profile',lorenzoProfileVersion);
+  }
+  return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);
+ }
  private operations(){return new OperationsService(this.ctx.storage,{
   verify:a=>this.getAppointment(a.id,a.owner,a.professional,a.calendar_id),
   mirror:e=>this.repository().rpc('operational_record',{p_org:this.env.ORGANIZATION_ID,p_agent:this.env.AGENT_ID,p_event:e}),
@@ -314,3 +322,4 @@ export async function calendarRoute(req:Request,env:CalendarEnv,ns?:CalendarName
  // Preserve the callback redirect and Set-Cookie for the browser, not the DO subrequest.
  return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action+url.search,{method:req.method,headers:req.headers,redirect:'manual'}));
 }
+

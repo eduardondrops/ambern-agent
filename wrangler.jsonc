@@ -11,6 +11,7 @@
     "LLM_PROVIDER": "openrouter",
     "ENABLE_CALENDAR_BOOKING": "true",
     "ENABLE_PLAYGROUND_SECRETARY": "true",
+    "PLAYGROUND_DEMO_PROFILE": "lorenzo-v1",
     "OPENROUTER_MODEL": "openrouter/free",
     "PLAYGROUND_LLM_MODEL": "dots-studio/dots-3-note-preview:free",
     "SUPABASE_URL": "https://idndhjhqfnwdavqzpxjx.supabase.co",
@@ -59,3 +60,4 @@
     }
   ]
 }
+

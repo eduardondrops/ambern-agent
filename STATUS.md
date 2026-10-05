@@ -1,4 +1,11 @@
-# Status — v0.13.1 — 05/10/2026 UTC
+# Status — v0.14.0 — 05/10/2026 UTC
+
+## Ana e demonstração Lorenzo — v0.14.0
+
+- Perfil aplicado uma vez à configuração existente, preservando Google Calendar, tokens, eventos e histórico. Edições posteriores pelo painel prevalecem.
+- System prompt e RAG públicos do Lorenzo: atendimento administrativo, sem anamnese, perguntas invasivas, recomendações de procedimentos ou medicamentos. Filtro adicional rejeita respostas do modelo que violem os padrões cobertos.
+- Expediente demonstrativo seg–sex 08–18 São Paulo; avaliações/retornos de 30 minutos. Preços, convênios, horários reais e WhatsApp principal não confirmados.
+- Validação: lint, typecheck e 148 testes aprovados. Testes com upstreams simulados; entrega real no celular e inspeção autenticada no playground pendentes.
 
 ## Clareza operacional — v0.13.1
 
