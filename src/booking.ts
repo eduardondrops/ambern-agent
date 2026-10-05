@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {clinicHours,type ClinicConfig} from './clinic-config.ts';
+import {clinicHours,appointmentRules,serviceDuration,type ClinicConfig} from './clinic-config.ts';
 import {AppError} from './core.ts';
 import type {Input} from './core.ts';
 import type {Memory} from './memory.ts';
@@ -33,7 +33,8 @@ export function allowedTime(start:string,now:number):boolean {
  const time=Date.parse(start),local=new Date(time-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes(),day=local.getUTCDay();
  return Number.isFinite(time)&&time>=now+30*minute&&time<=now+90*86400000&&day>=1&&day<=5&&h>=480&&h+30<=1080&&h%30===0;
 }
-const label=(a:Pick<Appointment,'service'|'start'>)=>a.service+' — '+new Date(a.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})+' (São Paulo), 30 minutos';
+const duration=(a:Pick<Appointment,'start'|'end'>)=>Math.round((Date.parse(a.end)-Date.parse(a.start))/minute);
+const label=(a:Pick<Appointment,'service'|'start'|'end'>)=>a.service+' — '+new Date(a.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})+' (São Paulo), '+duration(a)+' minutos';
 type Draft={kind:'create'|'reason'|'move'|'cancel';name?:string;service?:string;start?:string;day?:string;clock?:string;period?:'morning'|'afternoon';professional?:string;base?:Appointment;patient_report?:string};
 type Proposal={id:string;expires:number;draft:Draft;target:Appointment};
 type State={options?:{day:string;time:string}[];appointment?:Appointment;appointments?:Appointment[];selection?:{message:string;ids:string[];expires:number;command?:BookingCommand};draft?:Draft;proposal?:Proposal;operation?:Proposal};
@@ -66,16 +67,20 @@ export class BookingEngine {
   }
   const clinic=this.options?.clinic,services=clinic?.services??bookingServices;
   const chooseService=(text:string)=>services.find(s=>norm(s)===norm(text))??services.find(s=>s===service(text));
-  const rules=(start:string)=>{if(!clinic)return allowedTime(start,this.now());const n=Date.parse(start),local=new Date(n-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes(),hours=clinicHours(clinic,local.getUTCDay());return Number.isFinite(n)&&n>=this.now()+30*minute&&n<=this.now()+90*86400000&&!!hours&&h>=hours.open&&h+30<=hours.close&&h%30===0;};
+  const policies=appointmentRules(clinic),buffer=policies.buffer_minutes*minute;
+  const rules=(start:string,minutes=30,professional?:string)=>{if(!clinic)return allowedTime(start,this.now());const n=Date.parse(start),local=new Date(n-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes(),hours=clinicHours(clinic,local.getUTCDay(),professional);return Number.isFinite(n)&&n>=this.now()+policies.min_notice_minutes*minute&&n<=this.now()+policies.horizon_days*86400000&&!!hours&&h>=hours.open&&h+minutes<=hours.close&&h%(clinic.service_details||clinic.appointment_rules?15:30)===0;};
+  const mutationAllowed=(kind:string,base?:Appointment)=>!base||Date.parse(base.start)-this.now()>=(kind==='cancel'?policies.cancel_notice_hours:policies.move_notice_hours)*3600000;
+  const handoff=async()=>{delete state.proposal;delete state.draft;delete state.options;return save('Este pedido está dentro do prazo reservado à equipe. Vou encaminhar para uma pessoa conferir a consulta; nenhuma alteração foi feita.','handoff');};
+  const occupied=(a:Appointment,exclude?:string)=>this.calendar.occupied(new Date(Date.parse(a.start)-buffer).toISOString(),new Date(Date.parse(a.end)+buffer).toISOString(),exclude,a.professional);
   const describe=(a:Appointment)=>label(a)+(a.professional?' · '+(clinic?.professionals.find(p=>p.id===a.professional)?.name??'profissional indisponível'):'');
   const get=(a:Appointment)=>this.calendar.get(a.id,a.professional);
   if(clinic){state.appointments=await this.storage.get<Appointment[]>('appointments:'+owner)??[];state.operation=await this.storage.get<Proposal>('booking-operation:'+owner);}
 
-  const save=async(reply:string):Promise<BookingReply>=>{
+  const save=async(reply:string,stateFlag?:'handoff'):Promise<BookingReply>=>{
    await this.storage.put(key,state);
    if(clinic){await this.storage.put('appointments:'+owner,state.appointments??[]);if(clearJournal)await this.storage.delete('booking-operation:'+owner);}
    const a=state.appointment;
-   const result:BookingReply={reply,...(a?{memory:{...memory,name:a.name,specialty:a.service,preference:label(a).slice(0,120),collecting:false}}:{})};
+   const result:BookingReply={reply,...(stateFlag?{state:stateFlag}:{}),...(a?{memory:{...memory,name:a.name,specialty:a.service,preference:label(a).slice(0,120),collecting:false}}:{})};
    await this.storage.put(replayKey,{message:input.message,result});return result;
   };
   const complete=async(p:Proposal,a:Appointment)=>{
@@ -124,6 +129,13 @@ export class BookingEngine {
     const current=await get(p.target);
     if(!current||current.etag!==p.draft.base?.etag){delete state.proposal;delete state.draft;delete state.options;return save('A consulta foi alterada fora desta conversa. Consulte “minha consulta” e solicite a alteração novamente.');}
    }
+   if(clinic&&p.draft.kind==='create'&&(!clinic.services.includes(p.target.service)||!clinic.professionals.some(x=>x.id===p.target.professional&&(!x.services||x.services.includes(p.target.service))))){delete state.proposal;delete state.draft;delete state.options;return save('Os atendimentos ou profissionais da clínica mudaram. Vamos conferir novamente o pedido antes de marcar?');}
+   if(clinic&&p.draft.kind==='create'&&duration(p.target)!==serviceDuration(clinic,p.target.service)){
+    delete state.proposal;await this.storage.put(key,state);
+    const fresh=await this.handle({...input,request_id:randomUUID()},memory,{action:'update'});if(!fresh)return null;
+    const result={...fresh,reply:'A duração do atendimento foi atualizada pela clínica. '+fresh.reply};await this.storage.put(replayKey,{message:input.message,result});return result;
+   }
+   if((p.draft.kind==='cancel'||p.draft.kind==='move')&&!mutationAllowed(p.draft.kind,p.draft.base))return handoff();
    if(p.draft.kind==='cancel'){
     if(!this.calendar.remove)throw new AppError('booking_cancel_unavailable',503);
     state.operation=p;await this.storage.put(key,state);await this.storage.put('booking-operation:'+owner,p);
@@ -133,8 +145,8 @@ export class BookingEngine {
     state.appointments=(state.appointments??[]).filter(a=>a.id!==p.target.id);delete state.appointment;delete state.operation;delete state.proposal;delete state.draft;delete state.options;clearJournal=true;
     return save('Consulta cancelada: '+describe(p.target)+'.');
    }
-   if(!rules(p.target.start)){delete state.proposal;return save('Esse horário não atende mais às regras. Escolha outro horário.');}
-   if(p.draft.kind!=='reason'&&(await this.calendar.occupied(p.target.start,p.target.end,p.draft.kind==='move'?p.target.id:undefined,p.target.professional)).length){delete state.proposal;return save('Esse horário ficou ocupado. Nenhuma alteração foi feita. Escolha outro horário.');}
+   if(p.draft.kind!=='reason'&&!rules(p.target.start,duration(p.target),p.target.professional)){delete state.proposal;return save('Esse horário não atende mais às regras. Escolha outro horário.');}
+   if(p.draft.kind!=='reason'&&(await occupied(p.target,p.draft.kind==='move'?p.target.id:undefined)).length){delete state.proposal;return save('Esse horário ficou ocupado. Nenhuma alteração foi feita. Escolha outro horário.');}
    // Durable intent precedes the external side effect. Google event ID/operation handles recovery.
    state.operation=p;await this.storage.put(key,state);if(clinic)await this.storage.put('booking-operation:'+owner,p);
    try{return await complete(p,await this.calendar.write(p.target,owner,p.draft.kind==='create',p.draft.base?.etag));}
@@ -169,6 +181,7 @@ export class BookingEngine {
     const current=await get(state.appointment);
     if(!current)return save('A consulta não foi encontrada no Google. Solicite atendimento humano.');
     state.appointment=current;
+    if((cancel||move)&&!mutationAllowed(cancel?'cancel':'move',current))return handoff();
     if(cancel){const target={...current,operation:randomUUID()};state.proposal={id:target.operation,expires:this.now()+10*minute,draft:{kind:'cancel',base:current},target};delete state.draft;return save('Cancelar '+describe(current)+'? Você confirma o cancelamento? Se preferir, podemos manter a consulta.');}
     if(reason){const requested=chooseService(reason[1]!);if(!requested)return save('Escolha um único motivo: '+services.join(', ')+'. A data será preservada.');state.draft={kind:'reason',professional:current.professional,name:current.name,service:requested,start:current.start,base:current};}
     else state.draft={kind:'move',professional:current.professional,name:current.name,service:current.service,start:move![1]?appointmentTime(move![1]!,this.now())?.start:undefined,day:move![1]?appointmentTime(move![1]!,this.now())?.day:undefined,base:current};
@@ -199,25 +212,27 @@ export class BookingEngine {
    if(d.kind!=='reason'&&d.clock&&(command.time||command.day)){const day=d.day??(d.start?dayText(new Date(d.start)):undefined);if(day)d.start=day+'T'+d.clock+':00-03:00';else return save('Às '+d.clock+', certo. Para qual dia?');}
   }
   if(clinic&&!d.professional)return save('Qual profissional? '+clinic.professionals.map(p=>p.name).join('; ')+'. Com quem você prefere?');
+  if(clinic&&d.service&&clinic.professionals.find(p=>p.id===d.professional)?.services&&!clinic.professionals.find(p=>p.id===d.professional)!.services!.includes(d.service))return save('Esse atendimento não está cadastrado para o profissional escolhido. Podemos selecionar outro atendimento ou profissional?');
+  const minutes=d.base?duration(d.base):serviceDuration(clinic,d.service);
   if(!d.name)return save('Para a consulta de demonstração, informe “Meu nome é …”.');
   if(!d.service)return save('Qual atendimento deseja agendar: '+services.join(' ou ')+'?');
   if(!d.start){
    const requested=appointmentTime(command?d.day??text:create?.[2]??move?.[1]??d.day??text,this.now());
    if(requested&&!requested.start){
     const min=requested.day+'T00:00:00-03:00',max=new Date(Date.parse(min)+86400000).toISOString();
-    if(Date.parse(min)>this.now()+90*86400000||Date.parse(max)<this.now())return save('Escolha uma data futura, até 90 dias.');
+    if(Date.parse(min)>this.now()+policies.horizon_days*86400000||Date.parse(max)<this.now())return save('Escolha uma data futura, até '+policies.horizon_days+' dias.');
     await this.storage.put(key,state);await this.calendar.ready();
-    const busy=await this.calendar.occupied(min,max,d.kind==='move'?d.base?.id:undefined,d.professional),options:string[]=[];
-    for(let h=0;h<24;h++)for(const m of ['00','30']){const start=requested.day+'T'+String(h).padStart(2,'0')+':'+m+':00-03:00',a=Date.parse(start);if(rules(start)&&(!d.period||(d.period==='morning'?h<12:h>=12))&&!busy.some(b=>Date.parse(b.start)<a+30*minute&&Date.parse(b.end)>a))options.push(requested.day+' às '+String(h).padStart(2,'0')+':'+m);}
+    const busy=await this.calendar.occupied(new Date(Date.parse(min)-buffer).toISOString(),new Date(Date.parse(max)+buffer).toISOString(),d.kind==='move'?d.base?.id:undefined,d.professional),options:string[]=[];
+    for(let h=0;h<24;h++)for(const m of clinic?['00','15','30','45']:['00','30']){const start=requested.day+'T'+String(h).padStart(2,'0')+':'+m+':00-03:00',a=Date.parse(start);if(rules(start,minutes,d.professional)&&(!d.period||(d.period==='morning'?h<12:h>=12))&&!busy.some(b=>Date.parse(b.start)<a+minutes*minute+buffer&&Date.parse(b.end)>a-buffer))options.push(requested.day+' às '+String(h).padStart(2,'0')+':'+m);}
     state.options=options.slice(0,6).map(o=>({day:requested.day,time:o.slice(-5)}));
     return save(options.length?(clinic?'Encontrei estes horários para '+new Date(requested.day+'T12:00:00Z').toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',weekday:'long',day:'2-digit',month:'2-digit'})+': '+state.options.map(o=>o.time).join(', ')+'. Qual fica melhor para você?':'Horários disponíveis agora: '+options.slice(0,6).join('; ')+'. Qual desses horários fica melhor para você? Ainda não há reserva.'):'Não há horários disponíveis nessa data dentro do expediente. Escolha outro dia.');
    }
    return save(clinic?'Qual data e horário você prefere? Se quiser, me diga só o dia e eu consulto as opções.':'Informe data e horário: por exemplo, “2026-10-05 às 15h” ou “amanhã às 15h”. Para consultar opções, informe apenas a data.');
   }
-  if(!rules(d.start)){const asked=new Date(d.start).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',weekday:'long',day:'2-digit',month:'2-digit'});delete d.start;return save(clinic?'Você pediu '+asked+'. Esse horário está fora do expediente ou da antecedência permitida. Podemos escolher outro dia? Atendemos nos dias '+clinic.hours.weekdays.map(n=>['domingo','segunda','terça','quarta','quinta','sexta','sábado'][n]).join(', ')+', em horários de 30 minutos, até 90 dias à frente.':'Escolha segunda a sexta, entre 08h e 17h30, em intervalos de 30 minutos, com antecedência mínima de 30 minutos e até 90 dias. Fuso: São Paulo.');}
+  if(d.kind!=='reason'&&!rules(d.start,minutes,d.professional)){const asked=new Date(d.start).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',weekday:'long',day:'2-digit',month:'2-digit'});delete d.start;return save(clinic?'Você pediu '+asked+'. Esse horário está fora do expediente ou da antecedência permitida. Podemos escolher outro dia? Atendemos nos dias '+clinic.hours.weekdays.map(n=>['domingo','segunda','terça','quarta','quinta','sexta','sábado'][n]).join(', ')+', com consultas de '+minutes+' minutos e até '+policies.horizon_days+' dias à frente.':'Escolha segunda a sexta, entre 08h e 17h30, em intervalos de 30 minutos, com antecedência mínima de 30 minutos e até 90 dias. Fuso: São Paulo.');}
   await this.storage.put(key,state);await this.calendar.ready();
-  const target:Appointment={...(d.patient_report||d.base?.patient_report?{patient_report:d.patient_report??d.base?.patient_report}:{}),professional:d.professional,id:d.base?.id??createHash('sha256').update(owner+':'+input.request_id).digest('hex'),name:d.name,service:d.service,start:d.start,end:new Date(Date.parse(d.start)+30*minute).toISOString(),etag:d.base?.etag??'',operation:randomUUID()};
-  if(d.kind!=='reason'&&(await this.calendar.occupied(target.start,target.end,d.kind==='move'?target.id:undefined,target.professional)).length){delete d.start;return save('Esse horário está ocupado. Escolha outro dia ou horário. Nenhuma reserva foi feita.');}
+  const target:Appointment={...(d.patient_report||d.base?.patient_report?{patient_report:d.patient_report??d.base?.patient_report}:{}),professional:d.professional,id:d.base?.id??createHash('sha256').update(owner+':'+input.request_id).digest('hex'),name:d.name,service:d.service,start:d.start,end:new Date(Date.parse(d.start)+minutes*minute).toISOString(),etag:d.base?.etag??'',operation:randomUUID()};
+  if(d.kind!=='reason'&&(await occupied(target,d.kind==='move'?target.id:undefined)).length){delete d.start;return save('Esse horário está ocupado. Escolha outro dia ou horário. Nenhuma reserva foi feita.');}
   const p:Proposal={id:target.operation,expires:this.now()+10*minute,draft:structuredClone(d),target};state.proposal=p;
   const detail=d.kind==='create'?'Criar consulta para '+d.name:d.kind==='reason'?'Alterar apenas o motivo de '+d.base!.service+' para '+d.service:'Remarcar de '+label(d.base!)+' para o novo horário';
   return save(clinic?(d.kind==='create'?'Posso marcar para '+d.name+': ':d.kind==='reason'?'Vamos alterar apenas o motivo, de '+d.base!.service+' para ': 'Vamos mudar de '+label(d.base!)+' para ')+describe(target)+'. Posso confirmar?':detail+': '+describe(target)+'. Agenda de demonstração. Responda “confirmo” para executar ou “não” para descartar. Proposta válida por 10 minutos.');

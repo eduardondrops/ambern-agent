@@ -17,14 +17,14 @@ export function reminderText(a:Pick<OperationalAppointment,'name'|'start'>){
  return 'Olá, '+a.name+'! Sua consulta está agendada para '+time+' (São Paulo). Você confirma sua presença? Se precisar, posso ajudar a remarcar ou cancelar.';
 }
 export class OperationsService {
- constructor(private storage:CalendarStorage,private port:OperationsPort,private now=Date.now){}
+ constructor(private storage:CalendarStorage,private port:OperationsPort,private now=Date.now,private remindersEnabled=true){}
  private async data():Promise<Data>{return await this.storage.get<Data>('operations')??{appointments:[],outbox:[],seen:[],next:0};}
  private async save(d:Data){await this.storage.put('operations',d);}
  async record(kind:ChangeKind,a:Appointment,meta:{owner:string;patient:Patient;contact:string;calendar_id:string},previous?:Appointment){
   const d=await this.data();if(d.seen.includes(a.operation))return;
   if(d.appointments.length>=1000&&!d.appointments.some(x=>x.id===a.id))throw new AppError('operations_capacity',503);
   const old=d.appointments.find(x=>x.id===a.id),now=this.now(),sameTime=old&&Date.parse(old.start)===Date.parse(a.start);
-  const item:OperationalAppointment={...a,owner:meta.owner,patient_id:meta.patient.id,contact:meta.contact,calendar_id:meta.calendar_id,channel:meta.contact.startsWith('web-')?'playground':'whatsapp',status:kind==='cancel'?'cancelled':'booked',presence:kind==='reason'&&old?old.presence:'awaiting',reminder_at:Date.parse(a.start)-86400000,reminder_status:kind==='cancel'?'cancelled':kind==='reason'&&sameTime?old.reminder_status:Date.parse(a.start)-86400000>now?'scheduled':'skipped',updated:now};
+  const item:OperationalAppointment={...a,owner:meta.owner,patient_id:meta.patient.id,contact:meta.contact,calendar_id:meta.calendar_id,channel:meta.contact.startsWith('web-')?'playground':'whatsapp',status:kind==='cancel'?'cancelled':'booked',presence:kind==='reason'&&old?old.presence:'awaiting',reminder_at:Date.parse(a.start)-86400000,reminder_status:kind==='cancel'?'cancelled':!this.remindersEnabled?'skipped':kind==='reason'&&sameTime?old.reminder_status:Date.parse(a.start)-86400000>now?'scheduled':'skipped',updated:now};
   d.appointments=[...d.appointments.filter(x=>x.id!==a.id),item];d.seen=[...d.seen,a.operation].slice(-5000);
   d.outbox.push({id:a.operation,kind,appointment:structuredClone(item),previous_start:previous?.start,at:now});d.next=now;
   await this.save(d);
@@ -52,6 +52,7 @@ export class OperationsService {
   for(const a of d.appointments){
    if(a.status!=='booked'||a.reminder_status!=='scheduled'||a.reminder_at>now||work++>=10)continue;
    try{
+    if(!this.remindersEnabled){a.reminder_status='skipped';a.updated=now;await this.save(d);continue;}
     const actual=await this.port.verify(a);
     if(!actual){a.status='cancelled';a.reminder_status='cancelled';}
     else if(Date.parse(actual.start)!==Date.parse(a.start)||Date.parse(actual.end)!==Date.parse(a.end)||actual.service!==a.service){a.status='external_change';a.reminder_status='cancelled';a.last_error='calendar_changed_outside';}

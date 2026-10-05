@@ -21,6 +21,7 @@ export async function panelRoute(req:Request,env:Env,transport:typeof fetch=(inp
    const [conversations,appointments,calendar,push]=await Promise.all([repo.rpc('operations_conversations',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_offset:Math.max(0,Number(url.searchParams.get('offset'))||0)}),call('operations').then(r=>r.json()),calendarRoute(new Request(url.origin+'/api/calendar/status',{headers:req.headers}),env,ns).then(r=>r.json()),notificationsRoute(new Request(url.origin+'/api/notifications/status',{headers:req.headers}),env).then(r=>r.json())]);
    return json({conversations,...appointments as object,calendar,push,identity:'Ambern · acesso administrativo',channel:'playground',whatsapp:env.EVOLUTION_API_URL&&env.EVOLUTION_INSTANCE?'configured':'missing',model:env.PLAYGROUND_LLM_MODEL??env.OPENROUTER_MODEL});
   }
+  if(path==='onboarding'&&req.method==='GET')return call('onboarding');
   if(path==='configuration'&&req.method==='GET')return call('configuration');
   if(path==='knowledge'&&req.method==='GET')return json({documents:await repo.select('clinic_knowledge_documents',{select:'id,name,created_at',agent_id:'eq.'+env.AGENT_ID,order:'created_at.desc',limit:'30'})});
   const preview=path.match(/^conversations\/([a-f0-9-]+)\/deletion$/i);
@@ -35,7 +36,7 @@ export async function panelRoute(req:Request,env:Env,transport:typeof fetch=(inp
   }
   if(req.method!=='POST')return json({error:'not_found'},404);
   if(!req.headers.get('content-type')?.includes('application/json'))throw new AppError('unsupported_media_type',415);
-  const text=await req.text();if(text.length>(path==='knowledge'?240000:path==='configuration'?130000:16000))throw new AppError('payload_too_large',413);
+  const text=await req.text();if(text.length>(path==='knowledge'?240000:path==='configuration'||path==='onboarding/draft'?240000:16000))throw new AppError('payload_too_large',413);
   let b:any;try{b=JSON.parse(text);}catch{throw new AppError('invalid_json',400);}
   if(!b||typeof b!=='object'||Array.isArray(b))throw new AppError('invalid_input',400);
   if(path==='knowledge'){const document=knowledgeDocument(b);await repo.rpc('clinic_knowledge_save',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_document:document});return json({saved:true});}
@@ -52,6 +53,7 @@ export async function panelRoute(req:Request,env:Env,transport:typeof fetch=(inp
    return json(await repo.rpc('operations_control',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_conversation:b.conversation_id,p_request:b.request_id,p_action:b.action,p_content:b.content,p_actor:'admin-session-'+createHash('sha256').update(sid).digest('hex').slice(0,16)}));
   }
   if(path==='simulate-reminder'){if(Object.keys(b).some(k=>k!=='id')||typeof b.id!=='string'||b.id.length>200)throw new AppError('invalid_input',400);return call('simulate-reminder',b);}
+  if(['onboarding/draft','onboarding/review','onboarding/publish','onboarding/discard'].includes(path))return call(path,b);
   if(path==='configuration')return call('configuration',b);
   return json({error:'not_found'},404);
  }catch(e){return json({error:e instanceof AppError?e.code:'panel_failed'},e instanceof AppError?e.status:500);}

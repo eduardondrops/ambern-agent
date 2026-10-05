@@ -63,6 +63,19 @@ try{
  const done=await send('/api/calendar/callback?code=mock-code&state='+state,'GET',undefined,oauthCookie);
  assert.equal(done.status,303);assert.equal(done.headers.get('location'),origin+'/playground?calendar=connected');assert.match(done.headers.get('set-cookie'),/Max-Age=0/);
  const status=await send('/api/calendar/status','GET',undefined,cookie);assert.equal((await status.json()).connected,true);
+ if(process.env.ONBOARDING==='1'){
+  const get=await send('/api/panel/onboarding','GET',undefined,cookie);assert.equal(get.status,200);const initial=await get.json();
+  assert.equal((await send('/api/panel/onboarding')).status,401);
+  const blank={...initial.clinic,name:''};let saved=await (await send('/api/panel/onboarding/draft','POST',{clinic:blank,base_revision:initial.revision,draft_revision:0},cookie)).json();
+  assert.equal((await (await send('/api/panel/onboarding','GET',undefined,cookie)).json()).clinic.name,initial.clinic.name);
+  let review=await (await send('/api/panel/onboarding/review','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).json();assert.ok(review.issues.some(i=>i.field==='name'));
+  assert.equal((await send('/api/panel/onboarding/publish','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).status,400);
+  const complete={...initial.clinic,assistant_name:'Ana',tone:'warm',service_details:initial.clinic.services.map(name=>({name,duration_minutes:name==='Dermatologia'?60:30})),payment:{private_allowed:true,insurance_mode:'listed',accepted:[{name:'Unimed',aliases:[]}]},appointment_rules:{buffer_minutes:15,min_notice_minutes:30,horizon_days:90,cancel_notice_hours:0,move_notice_hours:0},reception:{ask_payment:true,reminders_24h:true,handoff_triggers:['reembolso']}};
+  saved=await (await send('/api/panel/onboarding/draft','POST',{clinic:complete,base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).json();
+  review=await (await send('/api/panel/onboarding/review','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).json();assert.equal(review.issues.length,0);
+  const publish=await send('/api/panel/onboarding/publish','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie);assert.equal(publish.status,200,await publish.clone().text());
+  assert.equal((await (await send('/api/calendar/status','GET',undefined,cookie)).json()).connected,true);assert.equal(eventWrites,0);
+ }
  const peer=createECDH('prime256v1');peer.generateKeys();
  const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/test-token',keys:{p256dh:peer.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
  assert.equal((await send('/api/notifications/subscribe','POST',{subscription},cookie)).status,200);
@@ -73,7 +86,7 @@ try{
  const chat=async message=>{const r=await send('/api/playground/messages','POST',{conversation_id:id,request_id:randomUUID(),message},cookie);assert.equal(r.status,200,await r.clone().text());return (await r.json()).reply;};
  assert.match(await chat((natural?'qria uma cnsulta de pele pra ':'Agendar consulta de Dermatologia para ')+day+' às 15h'),/telefone/);
  assert.match(await chat('11999990001'),/chama/);assert.match(await chat('Meu nome é Eduardo'),/convênio/);assert.match(await chat('não'),multi?/Qual profissional/:/confirm/);if(multi)assert.match(await chat('principal'),/confirm/);assert.equal(eventWrites,0);
- assert.match(await chat('confirmo'),/confirmada/);const original=[...events.values()][0];
+ assert.match(await chat('confirmo'),/confirmada/);const original=[...events.values()][0];if(process.env.ONBOARDING==='1')assert.equal((Date.parse(original.end.dateTime)-Date.parse(original.start.dateTime))/60000,60);
  if(process.env.OPERATIONS==='1'){
   assert.equal((await send('/painel')).status,200);
   assert.equal((await send('/api/panel/overview')).status,401);

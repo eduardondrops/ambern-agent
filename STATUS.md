@@ -1,3 +1,15 @@
+# Status — v0.15.0 — 05/10/2026 UTC
+
+## Cadastro guiado da clínica e regras operacionais
+
+- Cinco etapas mais revisão em Clínica e regras. Identidade/tom, equipe/Google/expediente, serviços/duração/preços/pagamento, limites de agenda/encaminhamento/lembrete e FAQs/RAG. As instruções administrativas são compiladas das escolhas; prompt avançado anterior é preservado.
+- Rascunho no DO privado da organização, separado da configuração ativa, recuperável após reload. Autosave e botão manual; revisão mostra pendências e resumo. Fingerprint da configuração e revisão do rascunho bloqueiam sobrescrita por outra aba ou API legada. Configuração validada só entra em vigor após aplicação explícita. Arquivos RAG continuam na base ativa ao enviar, com indicação visível dessa diferença.
+- Duração 15–180 min, intervalo, antecedência, horizonte, horários próprios e lista de atendimentos por profissional. Eventos antigos sem marcador permanecem de 30 min; novos carregam ambernDuration e alterações preservam a duração da reserva existente. Mudança de duração invalida proposta antiga de criação e exige nova confirmação. Não modificar consultas anteriores automaticamente.
+- Convênios com nomes/aliases e opção particular. Fora da lista oferece alternativas sem prometer cobertura; duas modalidades recusadas encaminham à equipe. Nome informado fica na sessão durável, sem migration do cadastro booleano existente. Cancelamento/listagem/remarcação não exigem novo convênio.
+- Preços informados somente quando aprovados em campos estruturados. Prazos de cancelar/remarcar encaminham pedidos tardios à equipe sem mutação; operador mantém intervenção manual. Lembrete 24h pode ser desativado; IA continua limitada à secretaria administrativa e gatilhos extras encaminham ao humano.
+- Proteções para não remover/trocar agendas com reservas futuras ou operação pendente. OAuth, eventos e histórico existentes não são substituídos pelo deploy. Nenhuma migration, secret novo ou ativação automática na Evolution.
+- Validação local: 170 testes, lint/typecheck; regressões de remarcação, memória, consentimento, isolamento, exclusão e notificações. Testes de UI com DOM simulado exercitam recuperação, salvamento, revisão, aplicação distinta e escape. Workerd com upstreams simulados percorre OAuth → rascunho incompleto → revisão → publicação → consulta de 60 min → presença → motivo → remarcação → cancelamento, sem Evolution. Bundle Cloudflare aprovado; publicação e health serão verificados antes da entrega. Não houve alteração de eventos reais nem configuração ativa real nesta validação. Inspeção visual autenticada e recebimento em Android físico não estão alegados.
+
 # Status — v0.14.2 — 05/10/2026 UTC
 
 ## Atendimento administrativo sob estresse — v0.14.2
