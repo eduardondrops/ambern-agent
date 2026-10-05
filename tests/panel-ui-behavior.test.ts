@@ -5,12 +5,12 @@ import {randomUUID} from 'node:crypto';
 import {panelAsset} from '../src/panel-ui.ts';
 import {clinicConfig} from '../src/clinic-config.ts';
 class Element {
- hidden=false;disabled=false;value='';innerHTML='';textContent='';dataset:Record<string,string>={};attributes:Record<string,string>={};handlers:Record<string,((e:any)=>unknown)[]>={};classes=new Set<string>();styles:Record<string,string>={};
+ width=1000;hidden=false;disabled=false;value='';innerHTML='';textContent='';dataset:Record<string,string>={};attributes:Record<string,string>={};handlers:Record<string,((e:any)=>unknown)[]>={};classes=new Set<string>();styles:Record<string,string>={};
  classList={toggle:(s:string,v?:boolean)=>{if(v??!this.classes.has(s))this.classes.add(s);else this.classes.delete(s);},contains:(s:string)=>this.classes.has(s),add:(s:string)=>this.classes.add(s),remove:(s:string)=>this.classes.delete(s)};
  style={setProperty:(s:string,v:string)=>{this.styles[s]=v;}};
  addEventListener(event:string,fn:(e:any)=>unknown){(this.handlers[event]??=[]).push(fn);}
  setAttribute(s:string,v:string){this.attributes[s]=v;}
- getBoundingClientRect(){return {width:1000,left:0};}
+ getBoundingClientRect(){return {width:this.width,left:0};}
  querySelector(){return new Element();}
  async trigger(event:string,value:unknown={}){for(const fn of this.handlers[event]??[])await fn(value);}
 }
@@ -25,5 +25,5 @@ test('panel renders today only with ten rows per page, escapes names, explains a
  assert.equal((get('appointments').innerHTML.match(/<tr>/g)??[]).length,11);assert.doesNotMatch(get('appointments').innerHTML,/Fora do dia/);assert.match(get('agenda-pagination').innerHTML,/Página 1 de 3/);assert.match(get('attention').innerHTML,/Atendimento humano: IA pausada/);assert.match(get('attention').innerHTML,/&lt;img/);
  const click=async(dataset:Record<string,string>)=>doc.trigger('click',{target:{closest(){return {dataset,id:'',disabled:false,hasAttribute(){return false;}};}}});await click({page:'1'});assert.match(get('agenda-pagination').innerHTML,/Página 2 de 3/);await click({page:'1'});assert.equal((get('appointments').innerHTML.match(/<tr>/g)??[]).length,3);assert.match(get('agenda-pagination').innerHTML,/Página 3 de 3/);
  await get('sidebar-toggle').trigger('click');assert.equal(get('sidebar-toggle').attributes['aria-expanded'],'false');await get('sidebar-toggle').trigger('click');assert.equal(get('sidebar-toggle').attributes['aria-expanded'],'true');
- await get('conversation-resizer').trigger('keydown',{key:'ArrowRight',preventDefault(){}});assert.equal(get('conversation-layout').styles['--conversation-width'],'330px');await get('conversation-resizer').trigger('keydown',{key:'Home',preventDefault(){}});assert.equal(get('conversation-resizer').attributes['aria-valuenow'],'310');
+ await get('conversation-resizer').trigger('keydown',{key:'ArrowRight',preventDefault(){}});assert.equal(get('conversation-layout').styles['--conversation-width'],'330px');get('conversation-layout').width=0;await get('sidebar-toggle').trigger('click');assert.equal(get('conversation-layout').styles['--conversation-width'],'330px');get('conversation-layout').width=1000;await get('conversation-resizer').trigger('keydown',{key:'Home',preventDefault(){}});assert.equal(get('conversation-resizer').attributes['aria-valuenow'],'310');
 });
