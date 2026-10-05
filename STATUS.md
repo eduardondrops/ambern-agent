@@ -1,4 +1,10 @@
-# Status — v0.14.0 — 05/10/2026 UTC
+# Status — v0.14.1 — 05/10/2026 UTC
+
+## Correção de horário implícito — v0.14.1
+
+- Captura do playground confirma identidade Lorenzo carregada, mas mostra 01:00 sem horário informado. Reprodução local: "Gostaria uma consulta" e "Queria uma consulta" eram interpretados como "a uma" dentro de uma palavra. Extração agora exige limite de palavra antes da preposição.
+- Regressão cobre pedidos sem horário e preserva "às uma da tarde". Nenhum evento, token, cadastro ou conversa alterado. Drafts antigos podem conservar o horário incorreto; iniciar conversa nova ou corrigir explicitamente o horário.
+- Validação: npm run check aprovado (149 testes, lint e typecheck); bundle Cloudflare aprovado; agendamento real/inspeção autenticada permanecem pendentes.
 
 ## Ana e demonstração Lorenzo — v0.14.0
 

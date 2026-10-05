@@ -112,7 +112,7 @@ function clockCandidates(message:string):string[]{
  // In an explicit source -> destination phrase, ignore the source's clock as well.
  const target=dates.length===1&&/\b(?:para|pra)\s+$/.test(text.slice(0,dates[0]!.index))?dates[0]:undefined;
  const scoped=target?text.slice(target.index):text;
- const candidates:string[]=scoped.match(/(?:as|pelas|a) (?:\d{1,2}(?:[h:]\d{0,2})?|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?: e (?:meia|quinze))?(?: (?:da|de) (?:manha|tarde|noite))?|\d{1,2}\s+horas?\b|\d{1,2}[h:]\d{0,2}/g)??[];
+ const candidates:string[]=scoped.match(/\b(?:as|pelas|a) (?:\d{1,2}(?:[h:]\d{0,2})?|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?: e (?:meia|quinze))?(?: (?:da|de) (?:manha|tarde|noite))?\b|\b\d{1,2}\s+horas?\b|\b\d{1,2}[h:]\d{0,2}/g)??[];
  if(naturalTime(text))candidates.push(text);return candidates;
 }
 function groundedDay(value:unknown,message:string,now:number):string|undefined {
@@ -331,4 +331,3 @@ export class ConversationalSecretary {
   return 'Ainda não tenho os valores nem a lista de convênios aceitos cadastrados. A equipe precisa confirmar essa informação. Podemos continuar com o pedido de consulta se você quiser.';
  }
 }
-

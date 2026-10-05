@@ -7,6 +7,15 @@ import {clinicConfig} from '../src/clinic-config.ts';
 import {AppError,type Message,type Provider} from '../src/core.ts';
 import type {Patient} from '../src/secretary.ts';
 const now=()=>Date.parse('2026-10-02T14:00:00-03:00');
+test('indefinite uma in an appointment request is never extracted as one oclock',async()=>{
+ const clinic=clinicConfig(undefined,'test-calendar');
+ const context:TurnContext={history:[],intake:{},request:{},clinic};
+ const provider:Provider={async complete(){return {text:JSON.stringify({intent:'book',service:'Clínica geral',service_text:'consulta'}),model:'mock',usage:{}};}};
+ for(const message of ['Gostaria uma consulta','Queria uma consulta','Precisa uma consulta']){
+  assert.equal((await planTurn(message,context,provider,now())).time,undefined,message);
+ }
+ assert.equal((await planTurn('Gostaria uma consulta às uma da tarde',context,provider,now())).time,'13:00');
+});
 function fixture(clock=now){
  const data=new Map<string,unknown>(),patients=new Map<string,Patient>(),events=new Map<string,Appointment>(),plans=new Map<string,unknown>(),prompts:Message[][]=[];
  const storage={async get<T>(k:string){return structuredClone(data.get(k)) as T|undefined;},async put<T>(k:string,v:T){data.set(k,structuredClone(v));},async delete(k:string){return data.delete(k);},async setAlarm(){}};
