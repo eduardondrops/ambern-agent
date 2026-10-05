@@ -274,3 +274,11 @@ Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agen
 - [x] Localização exata e consulta de saldo/modelo OpenRouter.
 - [ ] Ativar novo fluxo Evolution por clínica com webhook próprio e validação real.
 - [ ] Contas de operadores com permissões individuais antes de disponibilizar a central a terceiros.
+
+
+## Incremento v0.17.1 — janela de intervenção no WhatsApp
+
+- [x] Espera mínima de 5 segundos antes de cada resposta, com nova verificação de pausa/versão.
+- [x] Interrupção por mensagem própria da instância, deduplicação de ecos e retomada explícita.
+- [ ] Validar pausa/retomada em WhatsApp físico com a Evolution instalada, sem automações concorrentes.
+- [ ] Levar a secretária completa aprovada no playground ao Evolution por clínica.
