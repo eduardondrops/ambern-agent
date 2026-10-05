@@ -57,8 +57,13 @@ export class WhatsAppConversation {
   private tail:Promise<unknown>=Promise.resolve();
   constructor(private ctx:{storage:DeliveryStorage},private env:Env){}
   async fetch(request:Request):Promise<Response>{
-    const input=await request.json() as Inbound;
     const task=this.tail.then(async()=>{
+      if(new URL(request.url).pathname==='/purge'){
+        const storage=this.ctx.storage as DeliveryStorage & {list(options:{prefix:string}):Promise<Map<string,unknown>>;delete(key:string):Promise<boolean>};
+        for(const key of (await storage.list({prefix:'delivery:'})).keys())await storage.delete(key);
+        return Response.json({erased:true});
+      }
+      const input=await request.json() as Inbound;
       const {repo,provider}=configuredServices(this.env);
       return processInbound(input,this.ctx.storage,repo,provider,(number,text)=>sendText(this.env,number,text));
     });
@@ -71,7 +76,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.12.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.13.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {

@@ -3,7 +3,7 @@ import {AppError} from './core.ts';
 import {playgroundSession} from './playground.ts';
 import type {CalendarNamespace,CalendarStorage} from './google-calendar.ts';
 import {pushKeys,pushRequest,validSubscription,type PushKeys,type PushSubscriptionData} from './web-push.ts';
-export type PushNotice={id:string;title:string;body:string;url:string};
+export type PushNotice={id:string;title:string;body:string;url:string;appointment_id?:string};
 type Delivery={device:string;attempts:number;next:number;state:'pending'|'accepted'|'failed';status?:number};
 type Job={notice:PushNotice;created:number;deliveries:Delivery[]};
 type Data={keys:PushKeys;devices:Record<string,PushSubscriptionData>;jobs:Job[]};
@@ -37,6 +37,11 @@ export class ClinicNotifications {
    const path=new URL(req.url).pathname,d=await this.data();
    if(path==='/status')return json({public_key:d.keys.publicKey,devices:Object.keys(d.devices).length,device_ids:Object.keys(d.devices),pending:d.jobs.flatMap(j=>j.deliveries).filter(x=>x.state==='pending').length,failed:d.jobs.flatMap(j=>j.deliveries).filter(x=>x.state==='failed').length,accepted:d.jobs.flatMap(j=>j.deliveries).filter(x=>x.state==='accepted').length});
    const body=await req.json() as any;
+   if(path==='/purge'){
+    const ids=body.operation_ids as string[],appointments=body.appointment_ids as string[];
+    if(!Array.isArray(ids)||!Array.isArray(appointments))throw new AppError('invalid_input',400);
+    d.jobs=d.jobs.filter(j=>!ids.includes(j.notice.id)&&!appointments.includes(j.notice.appointment_id||'')&&!appointments.some(id=>{try{return Buffer.from(new URL(j.notice.url).searchParams.get('eid')||'','base64url').toString().startsWith(id+' ');}catch{return false;}}));await this.save(d);return json({erased:true});
+   }
    if(path==='/subscribe'){
     const s=await validSubscription(body.subscription),id=createHash('sha256').update(s.endpoint).digest('hex');
     if(!d.devices[id]&&Object.keys(d.devices).length>=10)throw new AppError('push_device_limit',409);

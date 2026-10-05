@@ -1,8 +1,10 @@
-# Ambern Agent — v0.12.0
+# Ambern Agent — v0.13.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Painel operacional com exclusão de conversas e dados vinculados, ações de agenda de hoje, identidade da clínica, formulários de regras/expediente/equipe e base de conhecimento TXT/Markdown com busca de trechos. Consulte [docs/OPERATIONS.md](docs/OPERATIONS.md) para uso e alcance da exclusão.
 
 Implementados: API local protegida, gateway OpenRouter/OpenAI, classificação de intenção com saída validada, respostas administrativas derivadas de dados cadastrados, pausa para humano, Supabase com RLS, RPCs transacionais, deduplicação e exclusão mútua por conversa.
 

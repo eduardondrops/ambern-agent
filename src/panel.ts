@@ -1,3 +1,4 @@
+import {knowledgeDocument} from './knowledge.ts';
 import {AppError} from './core.ts';
 import {playgroundSession} from './playground.ts';
 import {SupabaseRepository} from './repository.ts';
@@ -21,19 +22,26 @@ export async function panelRoute(req:Request,env:Env,transport:typeof fetch=(inp
    return json({conversations,...appointments as object,calendar,push,identity:'Ambern · acesso administrativo',channel:'playground',whatsapp:env.EVOLUTION_API_URL&&env.EVOLUTION_INSTANCE?'configured':'missing',model:env.PLAYGROUND_LLM_MODEL??env.OPENROUTER_MODEL});
   }
   if(path==='configuration'&&req.method==='GET')return call('configuration');
+  if(path==='knowledge'&&req.method==='GET')return json({documents:await repo.select('clinic_knowledge_documents',{select:'id,name,created_at',agent_id:'eq.'+env.AGENT_ID,order:'created_at.desc',limit:'30'})});
+  const preview=path.match(/^conversations\/([a-f0-9-]+)\/deletion$/i);
+  if(preview&&req.method==='GET'){if(!uuid.test(preview[1]!))throw new AppError('invalid_input',400);return call('deletion-preview',{id:preview[1]});}
   const detail=path.match(/^conversations\/([a-f0-9-]+)$/i);
   if(detail&&req.method==='GET'){
    if(!uuid.test(detail[1]!))throw new AppError('invalid_input',400);
-   const c=await repo.select('conversations',{select:'id,state,ai_enabled,memory,contact_id,control_version',id:'eq.'+detail[1],agent_id:'eq.'+env.AGENT_ID,limit:'1'});
+   const c=await repo.select('conversations',{select:'id,state,ai_enabled,memory,contact_id,control_version,deleting',id:'eq.'+detail[1],agent_id:'eq.'+env.AGENT_ID,limit:'1'});
    if(!c[0])throw new AppError('conversation_not_found',404);
    const [runs,actions,op,contacts]=await Promise.all([repo.select('agent_runs',{select:'id,input,reply,status,error_code,model,created_at',conversation_id:'eq.'+detail[1],order:'created_at.desc,id.desc',limit:'60'}),repo.select('playground_actions',{select:'id,action,content,created_at',conversation_id:'eq.'+detail[1],order:'created_at.desc',limit:'40'}),repo.select('operator_messages',{select:'id,kind,content,actor,delivery,created_at',conversation_id:'eq.'+detail[1],order:'created_at.desc',limit:'60'}),repo.select('contacts',{select:'external_id',id:'eq.'+c[0].contact_id,limit:'1'})]);
    return json({conversation:{...c[0],external_id:contacts[0]?.external_id},runs:runs.reverse(),actions:[...actions,...op.map(a=>({...a,action:a.kind}))].sort((a,b)=>a.created_at.localeCompare(b.created_at))});
   }
   if(req.method!=='POST')return json({error:'not_found'},404);
   if(!req.headers.get('content-type')?.includes('application/json'))throw new AppError('unsupported_media_type',415);
-  const text=await req.text();if(text.length>16000)throw new AppError('payload_too_large',413);
+  const text=await req.text();if(text.length>(path==='knowledge'?240000:path==='configuration'?130000:16000))throw new AppError('payload_too_large',413);
   let b:any;try{b=JSON.parse(text);}catch{throw new AppError('invalid_json',400);}
   if(!b||typeof b!=='object'||Array.isArray(b))throw new AppError('invalid_input',400);
+  if(path==='knowledge'){const document=knowledgeDocument(b);await repo.rpc('clinic_knowledge_save',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_document:document});return json({saved:true});}
+  if(path==='knowledge/remove'){if(Object.keys(b).some(k=>k!=='id')||!uuid.test(b.id))throw new AppError('invalid_input',400);await repo.rpc('clinic_knowledge_remove',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_id:b.id});return json({erased:true});}
+  if(path==='delete-conversation'){if(Object.keys(b).some(k=>!['id','confirmation'].includes(k))||!uuid.test(b.id)||typeof b.confirmation!=='string'||!/^[-a-f0-9]{64}$/.test(b.confirmation))throw new AppError('invalid_input',400);return call('delete-conversation',b);}
+  if(path==='appointment-action'){if(Object.keys(b).some(k=>!['id','action','request_id','updated'].includes(k))||typeof b.id!=='string'||!b.id||b.id.length>200||!uuid.test(b.request_id)||!['confirm','cancel'].includes(b.action)||!Number.isFinite(b.updated))throw new AppError('invalid_input',400);return call('appointment-action',b);}
   if(path==='control'){
    if(Object.keys(b).some(k=>!['conversation_id','request_id','action','content'].includes(k))||!uuid.test(b.conversation_id)||!uuid.test(b.request_id)||!['pause','resume','note'].includes(b.action)||typeof b.content!=='string'||b.content.length>2000)throw new AppError('invalid_input',400);
    // Existing web sessions may be managed globally only on this authenticated operator surface.

@@ -32,6 +32,15 @@ export class OperationsService {
   if(matches.length!==1)return false;
   const a=matches[0]!;a.presence='confirmed';a.updated=this.now();d.outbox.push({id:randomUUID(),kind:'reason',appointment:structuredClone(a),at:this.now()});d.next=this.now();await this.save(d);return true;
  }
+ async confirmByOperator(id:string,request:string){
+  const d=await this.data(),a=d.appointments.find(a=>a.id===id);if(!a||a.status!=='booked')throw new AppError('appointment_not_available',409);
+  if(d.seen.includes(request))return;
+  a.presence='confirmed';a.updated=this.now();d.seen.push(request);d.outbox.push({id:request,kind:'reason',appointment:structuredClone(a),at:a.updated});d.next=this.now();await this.save(d);
+ }
+ async erase(contact:string,ids:string[],seen:string[]=[]){
+  const d=await this.data(),operations=d.outbox.filter(e=>e.appointment.contact===contact||ids.includes(e.appointment.id)).map(e=>e.id);
+  d.appointments=d.appointments.filter(a=>a.contact!==contact&&!ids.includes(a.id));d.outbox=d.outbox.filter(e=>e.appointment.contact!==contact&&!ids.includes(e.appointment.id));d.seen=d.seen.filter(id=>!operations.includes(id)&&!seen.includes(id));await this.save(d);
+ }
  async simulate(id:string){const d=await this.data(),a=d.appointments.find(x=>x.id===id);if(!a||a.channel!=='playground'||a.status!=='booked'||Date.parse(a.start)<=this.now())throw new AppError('reminder_not_available',409);a.reminder_status='scheduled';a.reminder_at=this.now();await this.save(d);await this.tick();}
  async tick(){
   const d=await this.data(),now=this.now();let work=0;

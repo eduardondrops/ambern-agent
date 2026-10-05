@@ -1,3 +1,6 @@
+import {storageEntries} from './storage-entries.ts';
+import {ConversationPrivacy} from './privacy.ts';
+import {knowledgeFacts} from './knowledge.ts';
 import {OperationsService,type OperationalAppointment} from './operations.ts';
 import {affirmative} from './dialogue.ts';
 import type {Patient} from './secretary.ts';
@@ -13,7 +16,7 @@ import {BookingEngine,type Appointment} from './booking.ts';
 import {createHash} from 'node:crypto';
 import {playgroundSession} from './playground.ts';
 export type CalendarEnv=Record<string,string|undefined>;
-export interface CalendarStorage {get<T>(key:string):Promise<T|undefined>;put<T>(key:string,value:T):Promise<void>;delete(key:string):Promise<boolean>;setAlarm(time:number):Promise<void>;list?<T>(options:{prefix:string}):Promise<Map<string,T>>}
+export interface CalendarStorage {get<T>(key:string):Promise<T|undefined>;put<T>(key:string,value:T):Promise<void>;delete(key:string):Promise<boolean>;setAlarm(time:number):Promise<void>;list?<T>(options:{prefix:string;limit?:number;startAfter?:string}):Promise<Map<string,T>>}
 export interface CalendarNamespace {idFromName(name:string):unknown;get(id:unknown):{fetch(request:Request):Promise<Response>}}
 const scopes=['https://www.googleapis.com/auth/calendar.freebusy','https://www.googleapis.com/auth/calendar.events'];
 const oauthCookie='__Host-ambern_google_oauth';
@@ -30,7 +33,7 @@ export class GoogleCalendarConnection {
  private repository(){return new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);}
  private async clinic(){return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);}
  private operations(){return new OperationsService(this.ctx.storage,{
-  verify:a=>this.getAppointment(a.id,a.owner,a.professional),
+  verify:a=>this.getAppointment(a.id,a.owner,a.professional,a.calendar_id),
   mirror:e=>this.repository().rpc('operational_record',{p_org:this.env.ORGANIZATION_ID,p_agent:this.env.AGENT_ID,p_event:e}),
   deliver:async(a,text,id)=>{
    if(a.channel!=='playground')throw new AppError('reminder_channel_not_active',503);
@@ -38,12 +41,58 @@ export class GoogleCalendarConnection {
    return this.repository().rpc('operations_message',{p_org:this.env.ORGANIZATION_ID,p_agent:this.env.AGENT_ID,p_contact:a.contact,p_request:request,p_content:text});
   }
  });}
+ private scope(){return JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);}
+ private async notify(kind:string,value:Appointment,calendar?:string){
+  if(!notificationNamespace(this.env)||kind==='reason')return;
+  const time=new Date(value.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}),eid=Buffer.from(value.id+' '+(calendar||this.calendarFor(value.professional))).toString('base64url');
+  const title=kind==='create'?'Nova consulta confirmada':kind==='move'?'Consulta remarcada':'Consulta cancelada';
+  const notice:PushNotice={id:value.operation,appointment_id:value.id,title:'Ambern · '+title,body:time+' (São Paulo). Toque para consultar.',url:kind==='cancel'?'/painel#agenda':'https://calendar.google.com/calendar/event?eid='+eid};
+  const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
+  if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);await this.ctx.storage.put('push-outbox',outbox);
+ }
+ private privacy(){return new ConversationPrivacy(this.ctx.storage,this.repository(),this.env.ORGANIZATION_ID!,this.env.AGENT_ID!,this.scope(),{
+  snapshot:()=>this.operations().snapshot(),
+  remove:async a=>{const actual=await this.getAppointment(a.id,a.owner,a.professional,a.calendar_id||undefined);if(actual)await this.eventRequest('/'+encodeURIComponent(a.id)+'?sendUpdates=none','DELETE',undefined,actual.etag,a.calendar_id||this.calendarFor(a.professional));},
+  eraseOperations:(contact,ids,operations)=>this.operations().erase(contact,ids,operations),
+  notifications:async(ids,operations)=>{
+   const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox');if(outbox){outbox.notices=outbox.notices.filter(n=>!ids.includes(n.appointment_id||'')&&!operations.includes(n.id));if(outbox.notices.length)await this.ctx.storage.put('push-outbox',outbox);else await this.ctx.storage.delete('push-outbox');}
+   const ns=notificationNamespace(this.env);if(ns){const r=await notificationStub(this.env,ns).fetch(new Request('https://notifications.internal/purge',{method:'POST',body:JSON.stringify({appointment_ids:ids,operation_ids:operations})}));if(!r.ok)throw new AppError('deletion_incomplete',503);}
+  },
+  delivery:async contact=>{if(contact.startsWith('web-'))return;const ns=(this.env as unknown as {WHATSAPP_CONVERSATIONS?:{getByName(name:string):{fetch(req:Request):Promise<Response>}}}).WHATSAPP_CONVERSATIONS;if(!ns)throw new AppError('deletion_incomplete',503);const r=await ns.getByName(JSON.stringify([this.env.ORGANIZATION_ID,this.env.EVOLUTION_INSTANCE,contact])).fetch(new Request('https://conversation/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);}
+ });}
+ private async appointmentAction(body:{id:string;action:'confirm'|'cancel';request_id:string;updated:number}){
+  const operations=this.operations(),a=(await operations.snapshot()).appointments.find(a=>a.id===body.id);
+  if(!a)throw new AppError('appointment_not_available',404);
+  const key='operator-operation:'+body.request_id,old=await this.ctx.storage.get<{id:string;action:string;value:Appointment;done?:boolean}>(key);
+  if(old&&(old.id!==body.id||old.action!==body.action))throw new AppError('request_conflict',409);
+  if(old?.done)return {saved:true,replay:true};
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});
+  if(!old&&(a.status!=='booked'||a.updated!==body.updated||new Date(a.start).toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'})!==today))throw new AppError('appointment_changed',409);
+  if(await this.ctx.storage.get('booking-operation:'+a.owner))throw new AppError('booking_uncertain',409);
+  const pending=await this.ctx.storage.list?.<{id:string;done?:boolean}>({prefix:'operator-operation:'});
+  if([...pending??[]].some(([k,j])=>k!==key&&j.id===a.id&&!j.done))throw new AppError('booking_uncertain',409);
+  const actual=await this.getAppointment(a.id,a.owner,a.professional,a.calendar_id||undefined);
+  if(body.action==='confirm'){
+   if(!actual||Date.parse(actual.start)!==Date.parse(a.start)||actual.service!==a.service)throw new AppError('appointment_changed',409);
+   if(!old)await this.ctx.storage.put(key,{id:a.id,action:body.action,value:a});await operations.confirmByOperator(a.id,body.request_id);await this.ctx.storage.put(key,{id:a.id,action:body.action,value:a,done:true});await operations.tick();await this.schedule();return {saved:true};
+  }
+  if(!old&&(!actual||Date.parse(actual.start)!==Date.parse(a.start)||actual.service!==a.service))throw new AppError('appointment_changed',409);
+  const value=old?.value??{...actual!,operation:body.request_id};
+  if(!old)await this.ctx.storage.put(key,{id:a.id,action:body.action,value});
+  if(actual){if(old&&actual.etag!==value.etag)throw new AppError('appointment_changed',409);await this.eventRequest('/'+encodeURIComponent(a.id)+'?sendUpdates=none','DELETE',undefined,actual.etag,a.calendar_id||this.calendarFor(a.professional));}
+  const patients=await this.repository().select('playground_patients',{select:'id,name,phone,insurance',id:'eq.'+a.patient_id,limit:'1'});if(!patients[0])throw new AppError('database_failed',503);
+  await operations.record('cancel',value,{owner:a.owner,patient:patients[0],contact:a.contact,calendar_id:a.calendar_id},a);
+  await this.notify('cancel',value,a.calendar_id);
+  const appointments=await this.ctx.storage.get<Appointment[]>('appointments:'+a.owner)??[];await this.ctx.storage.put('appointments:'+a.owner,appointments.filter(v=>v.id!==a.id));
+  for(const k of (await this.ctx.storage.list?.({prefix:'booking:'+a.owner})??new Map()).keys())await this.ctx.storage.delete(k);
+  await this.ctx.storage.put(key,{id:a.id,action:body.action,value,done:true});await operations.tick();await this.schedule();return {saved:true};
+ }
  private async backfill(){
   if(!this.ctx.storage.list)return;
   const scope=JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);
-  const sessions=await this.ctx.storage.list<{patient?:Patient}>({prefix:'secretary:'});
+  const sessions=storageEntries<{patient?:Patient}>(this.ctx.storage,'secretary:');
   const current=(await this.operations().snapshot()).appointments;
-  for(const [key,s] of sessions){if(!/^secretary:[a-f0-9]{64}$/.test(key)||!s.patient)continue;
+  for await(const [key,s] of sessions){if(!/^secretary:[a-f0-9]{64}$/.test(key)||!s.patient)continue;
    const owner=createHash('sha256').update(scope+'|patient-'+s.patient.id).digest('hex');
    const appointments=await this.ctx.storage.get<Appointment[]>('appointments:'+owner)??[];
    for(const a of appointments){if(current.some(v=>v.id===a.id))continue;
@@ -130,7 +179,7 @@ export class GoogleCalendarConnection {
   return {id:event.id,name:p.ambernName,service:p.ambernService,start:event.start.dateTime,end:event.end.dateTime,etag:event.etag,operation:p.ambernOperation,...(p.ambernProfessional?{professional:p.ambernProfessional}:{})};
  }
  private calendarFor(professional?:string){if(!professional)return this.env.GOOGLE_CALENDAR_ID!;const p=this.activeClinic??clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);const found=p.professionals.find(p=>p.id===professional);if(!found)throw new AppError('booking_professional_unavailable',409);return found.calendar_id;}
- private async getAppointment(id:string,owner:string,professional?:string){const a=this.decodeAppointment(await this.eventRequest('/'+encodeURIComponent(id),'GET',undefined,undefined,this.calendarFor(professional)),owner);if(a&&a.professional!==professional)throw new AppError('booking_external_change',409);return a;}
+ private async getAppointment(id:string,owner:string,professional?:string,calendar?:string){const a=this.decodeAppointment(await this.eventRequest('/'+encodeURIComponent(id),'GET',undefined,undefined,calendar||this.calendarFor(professional)),owner);if(a&&a.professional!==professional)throw new AppError('booking_external_change',409);return a;}
  private async occupied(start:string,end:string,exclude?:string,professional?:string):Promise<{start:string;end:string}[]>{
   if(!exclude)return this.busy(await this.access(),start,end,this.calendarFor(professional));
   const data=await this.eventRequest('?'+new URLSearchParams({timeMin:start,timeMax:end,singleEvents:'true',maxResults:'2500',timeZone:'America/Sao_Paulo'}),'GET',undefined,undefined,this.calendarFor(professional));
@@ -152,8 +201,11 @@ export class GoogleCalendarConnection {
   let callbackOrigin:string|undefined;
   try{
    if(action==='/operations'){
-    await this.backfill();await this.operations().tick();await this.schedule();return json(await this.operations().snapshot());
+    await this.backfill();await this.operations().tick();await this.schedule();return json({...await this.operations().snapshot(),pending_deletions:await this.privacy().pending()});
    }
+   if(action==='/deletion-preview'){await this.backfill();const b=await req.json() as {id:string};return json(await this.privacy().preview(b.id));}
+   if(action==='/delete-conversation'){const b=await req.json() as {id:string;confirmation:string};const result=await this.privacy().erase(b.id,b.confirmation);await this.schedule();return json(result);}
+   if(action==='/appointment-action')return json(await this.appointmentAction(await req.json()));
    if(action==='/simulate-reminder'){const b=await req.json() as {id:string};await this.operations().simulate(b.id);await this.schedule();return json({simulated:true});}
    if(action==='/configuration'){
     if(req.method==='GET')return json({clinic:this.activeClinic});
@@ -188,26 +240,22 @@ export class GoogleCalendarConnection {
       changed:async(kind,value,previous)=>{
        if(!clinic||!patient)return;
        await this.operations().record(kind,value,{owner,patient,contact:input.contact,calendar_id:this.calendarFor(value.professional)},previous);
-       if(kind!=='reason'&&notificationNamespace(this.env)){
-        const time=new Date(value.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
-        const eid=Buffer.from(value.id+' '+this.calendarFor(value.professional)).toString('base64url');
-        const title=kind==='create'?'Nova consulta confirmada':kind==='move'?'Consulta remarcada':'Consulta cancelada';
-        const notice:PushNotice={id:value.operation,title:'Ambern · '+title,body:time+' (São Paulo). Toque para consultar.',url:kind==='cancel'?'/painel#agenda':'https://calendar.google.com/calendar/event?eid='+eid};
-        const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
-        if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);
-        await this.ctx.storage.put('push-outbox',outbox);
-       }
+       await this.notify(kind,value);
        await this.schedule();
       }
      },scope,Date.now,clinic?{clinic,ownerContact}:undefined);
     };
     if(clinic){
      const patients=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);
+     patients.patientContact=input.contact;
      const provider=new ChatProvider({timeoutMs:15000,fallbackModel:this.env.LLM_PROVIDER!=='openai'&&this.env.PLAYGROUND_LLM_MODEL?this.env.OPENROUTER_MODEL:undefined,provider:this.env.LLM_PROVIDER==='openai'?'openai':'openrouter',key:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_API_KEY:this.env.OPENROUTER_API_KEY)!,model:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_MODEL:(this.env.PLAYGROUND_LLM_MODEL??this.env.OPENROUTER_MODEL))!},this.transport);
      const saved=await this.ctx.storage.get<{patient?:Patient}>('secretary:'+createHash('sha256').update(scope+'|'+input.contact).digest('hex'));
+     const pendingOperator=await this.ctx.storage.list?.<{id:string;done?:boolean}>({prefix:'operator-operation:'});const owned=(await this.operations().snapshot()).appointments.filter(a=>a.patient_id===saved?.patient?.id);if([...pendingOperator??[]].some(([,j])=>!j.done&&owned.some(a=>a.id===j.id)))throw new AppError('booking_uncertain',409);
      const pendingBooking=saved?.patient?await makeEngine('patient-'+saved.patient.id,saved.patient).context(input.contact):undefined;
      if(!pendingBooking?.proposal&&!pendingBooking?.draft&&(affirmative(input.message)||/^(confirmo (?:minha )?presenca|vou sim|estarei ai|estarei presente|pode confirmar minha presenca)[.!]?$/i.test(input.message.normalize('NFD').replace(/[\u0300-\u036f]/g,'')))&&await this.operations().confirmPresence(input.contact)){await this.schedule();return json({reply:'Obrigada! Sua presença está confirmada. Até a consulta.'});}
-     const secretary=new ConversationalSecretary(this.ctx.storage,patients,clinic,scope,provider,patient=>makeEngine('patient-'+patient.id,patient));
+     const facts=await knowledgeFacts(patients,this.env.ORGANIZATION_ID!,this.env.AGENT_ID!,input.message);
+     const turnClinic={...clinic,faq:[...clinic.faq,...(clinic.address?[{question:'Qual o endereço da clínica? Como chegar?',answer:'Endereço da clínica: '+clinic.address}]:[]),...(clinic.phone?[{question:'Qual o telefone da clínica?',answer:'Telefone da clínica: '+clinic.phone}]:[]),...facts]};
+     const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,provider,patient=>makeEngine('patient-'+patient.id,patient));
      return json(await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]));
     }
     return json(await makeEngine(input.contact).handle(input,readMemory(body.memory)));

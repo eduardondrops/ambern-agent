@@ -25,6 +25,8 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
  if(url.pathname.endsWith('/playground_patient')){const b=await req.json();if(b.p_name&&!patients.has(b.p_phone))patients.set(b.p_phone,{id:randomUUID(),name:b.p_name,phone:b.p_phone,insurance:b.p_insurance});return Response.json(patients.get(b.p_phone)??null);}
  if((url.pathname.endsWith('/agent_begin_v4')||url.pathname.endsWith('/agent_begin_v5'))){const b=await req.json();assert.match(b.p_contact,/^web-/);return Response.json({status:'pending',run_id:randomUUID(),ai_enabled:true,facts:{},memory:{}});}
  if(url.pathname.endsWith('/agent_finish_v2'))return new Response(null,{status:204});
+ if(url.pathname.endsWith('/conversation_patient_bind'))return new Response(null,{status:204});
+ if(url.pathname.endsWith('/clinic_knowledge_search'))return Response.json([]);
  if(url.pathname.endsWith('/contacts'))return Response.json([]);
  if(url.pathname.endsWith('/operational_record')){operationRecords.push(await req.json());return new Response(null,{status:204});}
  if(url.pathname.endsWith('/operations_message')){reminderMessages.push(await req.json());return Response.json(randomUUID());}

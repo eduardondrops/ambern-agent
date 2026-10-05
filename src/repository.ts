@@ -7,13 +7,14 @@ import type {Input,Repository,Start} from './core.ts';
 export class SupabaseRepository implements Repository {
   booking?:Repository['booking'];
   playgroundSecretary=false;
+  patientContact?:string;
   constructor(private config:{url:string;key:string;organization:string;agent:string},private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
   async rpc(name:string,body:Record<string,unknown>):Promise<any>{
     let response:Response;
     try {response=await this.transport(this.config.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:this.config.key,Authorization:'Bearer '+this.config.key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('database_unreachable',503);}
     if(!response.ok){
       const data=await response.json().catch(()=>({})) as {message?:string};
-      if(['conversation_busy','request_conflict','conversation_not_found','pause_required','reminder_human_active'].includes(data.message??'')) throw new AppError(data.message!,409);
+      if(['conversation_busy','request_conflict','conversation_not_found','pause_required','reminder_human_active','conversation_deleting','conversation_deleted','deletion_preview_changed','deletion_scope_conflict','knowledge_capacity'].includes(data.message??'')) throw new AppError(data.message!,409);
       throw new AppError('database_failed',503);
     }
     return response.status===204?null:response.json();
@@ -27,7 +28,7 @@ export class SupabaseRepository implements Repository {
     if(!response.ok)throw new AppError('database_failed',503);
     return response.json();
   }
-  patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{return this.rpc('playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null});}
+  async patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{const p=await this.rpc('playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null});if(p&&this.patientContact)await this.rpc('conversation_patient_bind',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:this.patientContact,p_patient:p.id});return p;}
   control(contact:string,request:string,action:string,content:string){return this.rpc('playground_control',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:contact,p_request:request,p_action:action,p_content:content});}
   async snapshot(contact:string):Promise<PlaygroundSnapshot> {
     // The web adapter supplies the signed-session namespace; no arbitrary JID lookup.

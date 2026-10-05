@@ -41,6 +41,7 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
  await self.registration.showNotification(d.title,{body:d.body,tag:'ambern-'+d.id,renotify:false,icon:'/notification-icon.svg',data:{url:safe?url.href:self.location.origin+'/playground'}});
  try{await receipt(d.id,true);}catch{}
 })()));
+self.addEventListener('message',event=>{if(event.data?.type!=='ambern-purge'||!Array.isArray(event.data.ids))return;event.waitUntil((async()=>{const ids=event.data.ids;for(const n of await self.registration.getNotifications())if(ids.some(id=>n.tag==='ambern-'+id))n.close();const d=await db();try{await new Promise((resolve,reject)=>{const tx=d.transaction('receipts','readwrite');for(const id of ids)tx.objectStore('receipts').delete(id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}finally{d.close();}})());});
 self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil(self.clients.openWindow(event.notification.data.url));});
 `;
 export const notificationIcon='<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#d65730"/><text x="96" y="136" text-anchor="middle" font-family="sans-serif" font-size="150" fill="white">a</text></svg>';

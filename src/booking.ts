@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import type {ClinicConfig} from './clinic-config.ts';
+import {clinicHours,type ClinicConfig} from './clinic-config.ts';
 import {AppError} from './core.ts';
 import type {Input} from './core.ts';
 import type {Memory} from './memory.ts';
@@ -66,7 +66,7 @@ export class BookingEngine {
   }
   const clinic=this.options?.clinic,services=clinic?.services??bookingServices;
   const chooseService=(text:string)=>services.find(s=>norm(s)===norm(text))??services.find(s=>s===service(text));
-  const rules=(start:string)=>{if(!clinic)return allowedTime(start,this.now());const n=Date.parse(start),local=new Date(n-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes();return Number.isFinite(n)&&n>=this.now()+30*minute&&n<=this.now()+90*86400000&&clinic.hours.weekdays.includes(local.getUTCDay())&&h>=clinic.hours.open&&h+30<=clinic.hours.close&&h%30===0;};
+  const rules=(start:string)=>{if(!clinic)return allowedTime(start,this.now());const n=Date.parse(start),local=new Date(n-180*minute),h=local.getUTCHours()*60+local.getUTCMinutes(),hours=clinicHours(clinic,local.getUTCDay());return Number.isFinite(n)&&n>=this.now()+30*minute&&n<=this.now()+90*86400000&&!!hours&&h>=hours.open&&h+30<=hours.close&&h%30===0;};
   const describe=(a:Appointment)=>label(a)+(a.professional?' · '+(clinic?.professionals.find(p=>p.id===a.professional)?.name??'profissional indisponível'):'');
   const get=(a:Appointment)=>this.calendar.get(a.id,a.professional);
   if(clinic){state.appointments=await this.storage.get<Appointment[]>('appointments:'+owner)??[];state.operation=await this.storage.get<Proposal>('booking-operation:'+owner);}
