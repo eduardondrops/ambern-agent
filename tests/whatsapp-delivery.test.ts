@@ -122,3 +122,11 @@ test('Supabase delivery state and pause use trusted organization, agent and reso
  assert.equal(body.p_action,'pause');
  await assert.rejects(()=>repo.whatsappState('group@g.us'),/invalid_contact/);
 });
+
+test('legacy begin without a control version reads the current version so resume works after the first takeover',async()=>{
+ const f=fixture(),state=f.state()!;state.control_version=7;
+ const cp=f.delivery.checkpoint();
+ const start=await f.delivery.started(cp,{status:'pending',run_id:'run',ai_enabled:true},contact);
+ assert.equal(start.control_version,7);
+ assert.equal(await f.delivery.send(cp,contact,f.send),'bot-1');
+});

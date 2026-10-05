@@ -13,7 +13,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
   const b=await request.json();active++;maxActive=Math.max(maxActive,active);
   const state=states.get(b.p_contact)??{id:b.p_contact,ai_enabled:true,control_version:0,deleting:false};states.set(b.p_contact,state);
   const run='run-'+b.p_request;runs.set(run,b.p_contact);
-  return Response.json({status:'pending',run_id:run,ai_enabled:state.ai_enabled,control_version:state.control_version,facts:{}});
+  return Response.json({status:'pending',run_id:run,ai_enabled:state.ai_enabled,facts:{}});
  }
  if(url.pathname.endsWith('/agent_finish_v2')){
   const b=await request.json(),ct=runs.get(b.p_run),s=states.get(ct);

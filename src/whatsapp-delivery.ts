@@ -27,10 +27,16 @@ export class WhatsAppDelivery {
  private async data(){return await this.storage.get<ControlData>('whatsapp:control')??empty();}
  checkpoint():Checkpoint{return {epoch:this.epoch};}
  async started(checkpoint:Checkpoint,start:Start,contact:string):Promise<Start>{
-  checkpoint.version=start.control_version??0;checkpoint.enabled=start.ai_enabled===true;
   await this.reconcile(contact);
+  const state=await this.port.state(contact);
+  // Legacy agent_begin_v3 does not return control_version. Resolve it from the
+  // scoped conversation while this run is pending, before any LLM/tool work.
+  checkpoint.version=start.control_version??state?.control_version;
+  checkpoint.enabled=start.ai_enabled===true&&state?.ai_enabled===true;
   const d=await this.data();
-  return d.pending.length||d.paused_version!==undefined||checkpoint.epoch!==this.epoch?{...start,ai_enabled:false}:start;
+  const blocked=!state||state.deleting||checkpoint.version!==state.control_version||
+   d.pending.length||d.paused_version!==undefined||checkpoint.epoch!==this.epoch;
+  return {...start,control_version:checkpoint.version,...(blocked?{ai_enabled:false}:{})};
  }
  async observe(message:OwnMessage){
   const result=await this.serial(async()=>{
