@@ -1,3 +1,13 @@
+# Status — v0.17.2 — 05/10/2026 UTC
+
+## Intervenção humana durante a execução
+
+- RPC service-only whatsapp_handoff pausa/cria a conversa de forma atômica, sem mensagens fictícias, inclusive com run pendente. Captura de versão/AI no início do run impede conclusão antiga de alterar pausa, histórico de resposta ou memória. Pausa manual permitida durante processamento; retomada/nota continuam bloqueadas enquanto houver execução pendente.
+- Replays de intervenções já retomadas não prendem o controle local. Mantidos: mínimo de 5 segundos, fila por conversa, durabilidade, filtro de ecos e retomada explícita. Antes de mutar agenda WhatsApp, o adaptador revalida AI/versão; interrupção anterior ao envio descarta o journal de proposta sem declarar operação incerta.
+- Painel identifica intervenção pelo WhatsApp e oferece Retomar IA. Cancelamento de execução é mostrado como atendimento humano, sem inflar falhas do provedor.
+- Migration criada pela CLI no runner de CI e sincronizada com versão remota 20261005234720_whatsapp_handoff_guard. Teste real reproduzível com rollback, roles service_role/authenticated/anon, isolamento, replay, run pendente, bloqueio de resposta/memória antiga e retomada aprovado. Advisor de segurança sem alertas. Sem fixture persistida ou alteração de consulta real.
+- Validação TypeScript/Workerd e publicação em andamento. Teste físico de envio pelo WhatsApp da clínica ainda depende da versão/configuração da Evolution; outras automações concorrentes devem ser desativadas. Não retira mensagens nem desfaz operações externas já aceitas. Novo fluxo completo de secretária e Evolution por clínica permanecem etapas separadas.
+
 # Status — v0.17.1 — 05/10/2026 UTC
 
 ## Espera e intervenção no WhatsApp

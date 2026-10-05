@@ -12,13 +12,6 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - name: Create handoff migration with Supabase CLI
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/whatsapp-handoff-complete'
-        run: |
-          npx supabase --help
-          npx supabase migration --help
-          npx supabase migration new --help
-          npx supabase migration new whatsapp_handoff_guard
       - run: npm run check
       - run: npm run cf:check
       - run: node scripts/check-agencies-runtime.mjs

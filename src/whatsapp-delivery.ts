@@ -3,7 +3,7 @@ import type {Start} from './core.ts';
 import type {DeliveryStorage,OwnMessage} from './evolution.ts';
 
 export const MINIMUM_REPLY_DELAY_MS=5000;
-export type ConversationControl={id:string;ai_enabled:boolean;control_version:number;deleting:boolean};
+export type ConversationControl={id:string;ai_enabled:boolean;control_version:number;deleting:boolean;replay?:boolean};
 export interface WhatsAppControlPort {
  state(contact:string):Promise<ConversationControl|null>;
  pause(message:OwnMessage):Promise<ConversationControl|null>;
@@ -62,13 +62,13 @@ export class WhatsAppDelivery {
     if(d.bot_ids.includes(item.message_id)){d.pending.shift();continue;}
     let state:ConversationControl|null;
     try{state=await this.port.pause(item);}catch(e){
-     // The existing control RPC protects active runs. Keep the durable local
-     // stop and apply the database pause as soon as the run finishes.
+     // Rolling-deploy compatibility: local interruption remains durable if
+     // an older database adapter still reports an active run.
      if(e instanceof AppError&&e.code==='conversation_busy'){await this.storage.put('whatsapp:control',d);return;}
      throw e;
     }
     if(!state){await this.storage.put('whatsapp:control',d);return;}
-    d.paused_version=state.control_version;
+    if(!state.replay||!state.ai_enabled)d.paused_version=state.control_version;
     d.human_ids=[...d.human_ids,item.message_id].slice(-1000);
     d.pending.shift();
    }

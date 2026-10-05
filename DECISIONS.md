@@ -78,3 +78,10 @@ Localização é uma URL aprovada pelo operador, nunca inferida pelo LLM ou geoc
 Aplicar mínimo fixo de 5000 ms após a resposta ficar pronta em cada envio da rota Evolution, incluindo avisos de falha/handoff. Verificar novamente estado e versão de controle antes da chamada externa; pausa seguida de retomada não autoriza enviar uma resposta antiga. Temporizador não bloqueia a fila de controle nem outras conversas.
 
 Mensagens próprias autenticadas da instância da clínica interrompem a conversa. IDs de ACK identificam ecos do agente; ecos recebidos durante envio são resolvidos após o ACK sem reter o webhook. Origem desconhecida conserva a pausa, inclusive outras automações Business. Pausa local durável antecede reconciliação com o RPC atual, que pode responder conversation_busy durante geração. Retomada depende de versão de controle mais nova. Sem TTL de retomada, reenvio de resposta cancelada ou reversão automática de agenda. Este incremento não ativa a secretária nova no Evolution nem promete retirar mensagem já aceita pelo transporte.
+
+
+## 05/10/2026 — Handoff atômico e proteção contra conclusão antiga
+
+A pausa deve prevalecer sobre geração em andamento. RPC whatsapp_handoff exclusivo do backend resolve/cria contato/conversa no mesmo lock de entrada, registra controle idempotente e permite pause com run pendente. Resume e notas ainda exigem ausência de pending. agent_begin captura versão/AI em metadado privado da execução; agent_finish compara sob lock antes de salvar resposta/memória. Conclusão de versão antiga vira conversation_interrupted, nunca reativa a conversa. Não criar uma mensagem de paciente para materializar um atendimento humano.
+
+Antes da chamada de mutação Google na rota WhatsApp, verificar a mesma versão/AI. Rejeição local anterior à chamada não é entrega incerta; limpa a proposta/journal. Ações já aceitas por WhatsApp/Google não são revertidas automaticamente. Registrar controles no painel como humanos, com origem WhatsApp e retomada explícita; não contar interrupção como falha da IA. Nenhuma alteração de regras, OAuth ou eventos reais é necessária para testar.
