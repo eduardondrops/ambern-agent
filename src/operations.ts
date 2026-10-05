@@ -12,6 +12,10 @@ export interface OperationsPort {
  mirror(e:OperationalEvent):Promise<void>;
  deliver(a:OperationalAppointment,text:string,id:string):Promise<string>;
 }
+export function reminderText(a:Pick<OperationalAppointment,'name'|'start'>){
+ const time=new Date(a.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
+ return 'Olá, '+a.name+'! Sua consulta está agendada para '+time+' (São Paulo). Você confirma sua presença? Se precisar, posso ajudar a remarcar ou cancelar.';
+}
 export class OperationsService {
  constructor(private storage:CalendarStorage,private port:OperationsPort,private now=Date.now){}
  private async data():Promise<Data>{return await this.storage.get<Data>('operations')??{appointments:[],outbox:[],seen:[],next:0};}
@@ -54,8 +58,7 @@ export class OperationsService {
     else if(Date.parse(a.start)<=now){a.reminder_status='skipped';}
     else{
      a.reminder_status='uncertain';await this.save(d);
-     const time=new Date(a.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
-     const text='Olá, '+a.name+'! Sua consulta está agendada para '+time+' (São Paulo). Você confirma sua presença? Se precisar, posso ajudar a remarcar ou cancelar.';
+     const text=reminderText(a);
      a.message_id=await this.port.deliver(a,text,createHash('sha256').update(a.id+'|'+a.operation+'|reminder').digest('hex'));
      a.reminder_status=a.channel==='playground'?'simulated':'sent';
     }
@@ -69,3 +72,4 @@ export class OperationsService {
   await this.save(d);
  }
 }
+

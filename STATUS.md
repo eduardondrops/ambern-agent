@@ -1,3 +1,14 @@
+# Status — v0.13.1 — 05/10/2026 UTC
+
+## Clareza operacional — v0.13.1
+
+- Lixeira em cada card da lista de conversas, como botão independente do botão de abertura. Reutiliza preview, confirmação APAGAR e exclusão existente, sem abrir/trocar o chat selecionado. Nenhuma conversa real apagada nessa alteração.
+- Visão mensal das consultas operacionais restaurada com navegação de meses, destaque de hoje e contagem por dia. A lista continua limitada ao dia atual em São Paulo, dez por página e ações manuais. O calendário não representa todas as alterações externas do Google: sincronização incremental completa permanece pendente.
+- Lembretes mostram paciente, serviço/profissional, destino/canal, horário previsto, presença, status, motivo de falha/ausência de lembrete e prévia de mensagem. A prévia usa a mesma função de texto do envio, sem LLM. Registro da entrega disponível quando existente. Não há envio das novas funções pelo WhatsApp.
+- Card de push separado por espaçamento. Explicação explícita de que inscrição no navegador é independente do WhatsApp e consultas no playground podem gerar push real. Entrega física no Android continua pendente; não afirmar aparelhos atualmente inscritos sem consultar o status autenticado.
+- Revisão do fluxo confirmou que configuração salva é carregada pelo DO, system_prompt participa da redação administrativa e até três trechos TXT/MD de 800 caracteres são incorporados à FAQ por pergunta elegível. Isso está ligado ao novo agente do playground; não afirmar ativação no fluxo legado Evolution.
+- Validação: npm run check (145 testes, lint e typecheck) e bundle Cloudflare. Regressão da interface verifica calendário/navegação, prévia escapada, canal de simulação, lixeira por card, paginação de hoje e redimensionamento. Publicação e inspeção visual autenticada ainda não verificadas.
+
 # Status — v0.13.0 — 05/10/2026 UTC
 
 ## Configuração, experiência operacional e privacidade — v0.13.0
@@ -203,3 +214,4 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Integração com Supabase real e Google simulado completou 7 mensagens, 3 mutações sobre 1 evento, memória final Retorno de cirurgia; run final e5d2d943-5f9c-4154-aa24-95f49b8a4a96. Nenhum evento Google real ou WhatsApp enviado.
 - Sem alterações no schema/RLS: histórico e memória nas RPCs existentes; consultas e journal no DO. Não há espelho de appointments no Postgres ou transação distribuída. Sem cancelamento, feriados/buffers ou múltiplos profissionais. Conflitos com gravações externas simultâneas não têm garantia atômica pela API Google.
 - Falta novo consentimento de edição e teste real pelo usuário; M4 continua parcial. Roteiro e limites em docs/BOOKING.md. Em 02/10/2026, health e playground públicos confirmaram v0.7.0 publicada (código 33eede2). Autorização de edição e teste com Google real permanecem pendentes.
+
