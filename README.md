@@ -278,3 +278,8 @@ Saudações de retorno preservam a etapa e o cadastro, sem reapresentação. Dat
 ## Painel e acompanhamento — v0.12.0
 
 Abra `/painel` com o acesso administrativo existente. Conversas, intervenção humana, agenda, presença, lembretes de 24h simulados, configuração da clínica e avisos push de remarcação/cancelamento. Detalhes e limites: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+
+## Espera e intervenção WhatsApp — v0.17.1
+
+Cada envio do agente pela Evolution aguarda pelo menos 5 segundos após a resposta ficar pronta. Responder pelo WhatsApp da clínica pausa aquela conversa e cancela respostas pendentes; a retomada é explícita no painel. Ecos das mensagens confirmadas do agente são ignorados. Avisos de erro seguem a mesma espera e verificação de pausa. Configuração, automações concorrentes e limites: [docs/WHATSAPP_HANDOFF.md](docs/WHATSAPP_HANDOFF.md).

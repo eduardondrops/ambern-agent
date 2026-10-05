@@ -1,7 +1,7 @@
 import {AppError} from '../src/core.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeEvent,receiveWebhook,processInbound,sendText} from '../src/evolution.ts';
+import {normalizeEvent,normalizeOwnEvent,receiveWebhook,processInbound,sendText} from '../src/evolution.ts';
 import type {Repository,Provider} from '../src/core.ts';
 const payload=()=>({event:'messages.upsert',instance:'demo',data:{key:{id:'msg1',remoteJid:'5551999999999@s.whatsapp.net',fromMe:false},message:{conversation:'Olá'}}});
 const input=()=>normalizeEvent(payload(),'demo','org')!;
@@ -68,4 +68,28 @@ test('ambiguous notification delivery is not retried',async()=>{
  const send=async()=>{attempts++;throw Error('timeout')};
  assert.equal((await processInbound(input(),f.storage,f.repo,f.provider,send)).status,503);
  assert.equal((await processInbound(input(),f.storage,f.repo,f.provider,send)).status,409);assert.equal(attempts,1);
+});
+
+test('own event routing supports staff audio, LID and text without accepting groups or imports',async()=>{
+ const p:any=payload();p.data.key.fromMe=true;p.data.message={audioMessage:{url:'https://media.test'}};
+ const own=normalizeOwnEvent(p,'demo','org')!;
+ assert.equal(own.contact,input().contact);assert.notEqual(own.request_id,input().request_id);
+ p.data.key.remoteJid='123@lid';p.data.key.remoteJidAlt=input().contact;
+ assert.equal(normalizeOwnEvent(p,'demo','org')!.contact,input().contact);
+ p.data.type='append';assert.equal(normalizeOwnEvent(p,'demo','org'),null);delete p.data.type;
+ p.data.key.remoteJid='123@g.us';assert.equal(normalizeOwnEvent(p,'demo','org'),null);
+ p.data.key.remoteJid=input().contact;
+ let calls=0;
+ const ns={getByName:()=>({fetch:async(req:Request)=>{calls++;assert.equal(new URL(req.url).pathname,'/own');return Response.json({status:'human'})}})};
+ const env={EVOLUTION_WEBHOOK_SECRET:'fake-secret',EVOLUTION_INSTANCE:'demo',ORGANIZATION_ID:'org',EVOLUTION_API_URL:'https://evolution.test',EVOLUTION_API_KEY:'fake'};
+ const response=await receiveWebhook(new Request('https://worker.test/webhooks/evolution',{method:'POST',headers:{Authorization:'Bearer fake-secret','Content-Type':'application/json'},body:JSON.stringify(p)}),env,ns);
+ assert.equal(response.status,200);assert.equal(calls,1);
+});
+test('cancelled queued reply is terminal and never resent after resume or webhook retry',async()=>{
+ const f=fixture();let attempts=0;
+ const response=await processInbound(input(),f.storage,f.repo,f.provider,async()=>{attempts++;throw new AppError('delivery_cancelled',409)});
+ assert.equal(response.status,200);assert.equal((await response.json()).status,'cancelled');
+ const replay=await processInbound(input(),f.storage,f.repo,f.provider,f.send);
+ assert.equal(replay.status,200);assert.equal((await replay.json()).status,'cancelled');
+ assert.equal(attempts,1);assert.equal(f.count(),0);
 });

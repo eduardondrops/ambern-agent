@@ -23,6 +23,20 @@ export function normalizeEvent(value:any,instance:string,organization:string):In
   return {...parseInput({request_id,contact:jid,message}),number:jid.split('@')[0]};
 }
 
+export type OwnMessage={contact:string;request_id:string;message_id:string};
+export function normalizeOwnEvent(value:any,instance:string,organization:string):OwnMessage|null{
+ if(value?.instance!==instance)throw new AppError('wrong_instance',403);
+ if(value?.event!=='messages.upsert'&&value?.event!=='MESSAGES_UPSERT')return null;
+ const data=value.data,key=data?.key;
+ if(!key||key.fromMe!==true||data.type==='append')return null;
+ const jid=typeof key.remoteJid==='string'&&key.remoteJid.endsWith('@lid')?key.remoteJidAlt:key.remoteJid;
+ if(typeof jid!=='string'||!/^\d{7,16}@s\.whatsapp\.net$/.test(jid))return null;
+ if(typeof key.id!=='string'||!key.id||key.id.length>200)throw new AppError('invalid_message_id',400);
+ const hex=createHash('sha256').update(JSON.stringify([organization,instance,jid,'human',key.id])).digest('hex');
+ const request_id=hex.slice(0,8)+'-'+hex.slice(8,12)+'-8'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+hex.slice(20,32);
+ return {contact:jid,request_id,message_id:key.id};
+}
+
 export async function receiveWebhook(request:Request,env:Vars,namespace?:ConversationNamespace):Promise<Response>{
   if(request.method!=='POST')return json({error:'method_not_allowed'},405);
   const secret=env.EVOLUTION_WEBHOOK_SECRET;
@@ -37,6 +51,11 @@ export async function receiveWebhook(request:Request,env:Vars,namespace?:Convers
     const reader=request.body?.getReader();let size=0;const chunks:Uint8Array[]=[];
     if(reader)while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>65536){await reader.cancel();throw new AppError('payload_too_large',413)}chunks.push(value);}
     let payload:unknown;try{payload=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new AppError('invalid_json',400)}
+    const own=normalizeOwnEvent(payload,env.EVOLUTION_INSTANCE!,env.ORGANIZATION_ID!);
+    if(own){
+      const name=JSON.stringify([env.ORGANIZATION_ID,env.EVOLUTION_INSTANCE,own.contact]);
+      return await namespace!.getByName(name).fetch(new Request('https://conversation/own',{method:'POST',body:JSON.stringify(own)}));
+    }
     const input=normalizeEvent(payload,env.EVOLUTION_INSTANCE!,env.ORGANIZATION_ID!);
     if(!input)return json({status:'ignored'});
     const name=JSON.stringify([env.ORGANIZATION_ID,env.EVOLUTION_INSTANCE,input.contact]);
@@ -56,24 +75,28 @@ export async function sendText(env:Vars,number:string,text:string,transport:type
 }
 
 export interface DeliveryStorage {get<T>(key:string):Promise<T|undefined>;put(key:string,value:unknown):Promise<void>}
-type Delivery={status:'processing'|'sending'|'sent'|'silent'|'failed'|'uncertain'|'notified';run_id?:string;message_id?:string;error?:string};
+type Delivery={status:'processing'|'sending'|'sent'|'silent'|'failed'|'uncertain'|'notified'|'cancelled';run_id?:string;message_id?:string;error?:string};
 // The caller serializes every message for this conversation. A persisted sending
 // marker intentionally prevents blind retries after a crash/ambiguous timeout.
-export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:Repository,provider:Provider,send:(number:string,text:string)=>Promise<string>):Promise<Response>{
+export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:Repository,provider:Provider,send:(number:string,text:string,options?:{handoff:boolean})=>Promise<string>):Promise<Response>{
   const key='delivery:'+input.request_id;
   const previous=await storage.get<Delivery>(key);
-  if(previous)return json({status:previous.status,duplicate:true,run_id:previous.run_id},['sent','silent','notified'].includes(previous.status)?200:409);
+  if(previous)return json({status:previous.status,duplicate:true,run_id:previous.run_id},['sent','silent','notified','cancelled'].includes(previous.status)?200:409);
   await storage.put(key,{status:'processing'});
   let sending=false;let run_id:string|undefined;
   try {
     const result=await respond(input,repo,provider);run_id=result.run_id;
     if(!result.reply){await storage.put(key,{status:'silent',run_id});return json({status:'silent',run_id})}
     await storage.put(key,{status:'sending',run_id});sending=true;
-    const message_id=await send(input.number,result.reply);
+    const message_id=await send(input.number,result.reply,{handoff:'state' in result&&result.state==='handoff'});
     await storage.put(key,{status:'sent',run_id,message_id});
     return json({status:'sent',run_id});
   }catch(e){
     const error=e instanceof AppError?e.code:'processing_failed';
+    if(error==='delivery_cancelled'){
+      await storage.put(key,{status:'cancelled',run_id,error});
+      return json({status:'cancelled',run_id});
+    }
     run_id??=e instanceof AppError?e.run_id:undefined;
     const unavailable=['provider_rate_limited','provider_invalid_response','provider_truncated_response','provider_unreachable','provider_failed','invalid_intent'];
     const calendarError=error.startsWith('calendar_')||error.startsWith('booking_');

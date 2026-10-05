@@ -1,3 +1,5 @@
+import type {OwnMessage} from './evolution.ts';
+import type {ConversationControl} from './whatsapp-delivery.ts';
 import type {Patient} from './secretary.ts';
 import type {PlaygroundSnapshot} from './playground.ts';
 import {readMemory} from './memory.ts';
@@ -27,6 +29,19 @@ export class SupabaseRepository implements Repository {
     try{response=await this.transport(this.config.url+'/rest/v1/'+table+'?'+new URLSearchParams({...params,organization_id:'eq.'+this.config.organization}),{headers:{apikey:this.config.key,Authorization:'Bearer '+this.config.key},signal:AbortSignal.timeout(15000)});}catch{throw new AppError('database_unreachable',503);}
     if(!response.ok)throw new AppError('database_failed',503);
     return response.json();
+  }
+  async whatsappState(contact:string):Promise<ConversationControl|null>{
+    if(!/^\d{7,16}@s\.whatsapp\.net$/.test(contact))throw new AppError('invalid_contact',400);
+    const contacts=await this.select('contacts',{select:'id',external_id:'eq.'+contact,limit:'1'});
+    if(!contacts[0])return null;
+    const rows=await this.select('conversations',{select:'id,ai_enabled,control_version,deleting',contact_id:'eq.'+contacts[0].id,agent_id:'eq.'+this.config.agent,limit:'1'});
+    return rows[0]??null;
+  }
+  async whatsappPause(message:OwnMessage):Promise<ConversationControl|null>{
+    const state=await this.whatsappState(message.contact);
+    if(!state)return null;
+    await this.rpc('operations_control',{p_org:this.config.organization,p_agent:this.config.agent,p_conversation:state.id,p_request:message.request_id,p_action:'pause',p_content:'Atendimento assumido pelo WhatsApp do consultório.',p_actor:'whatsapp-clinic'});
+    return this.whatsappState(message.contact);
   }
   async patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{const p=await this.rpc('playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null});if(p&&this.patientContact)await this.rpc('conversation_patient_bind',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:this.patientContact,p_patient:p.id});return p;}
   control(contact:string,request:string,action:string,content:string){return this.rpc('playground_control',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:contact,p_request:request,p_action:action,p_content:content});}

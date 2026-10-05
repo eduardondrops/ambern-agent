@@ -12,6 +12,8 @@ import type {CalendarNamespace} from './google-calendar.ts';
 export {GoogleCalendarConnection} from './google-calendar.ts';
 import {createPlaygroundHandler} from './playground.ts';
 import {playgroundAsset} from './playground-ui.ts';
+import {WhatsAppDelivery} from './whatsapp-delivery.ts';
+import type {OwnMessage} from './evolution.ts';
 import {receiveWebhook,processInbound,sendText} from './evolution.ts';
 import type {ConversationNamespace,DeliveryStorage,Inbound} from './evolution.ts';
 import {createHandler} from './http.ts';
@@ -59,17 +61,30 @@ export function configuredHandler(env:Env):Handler {
 
 export class WhatsAppConversation {
   private tail:Promise<unknown>=Promise.resolve();
+  private delivery?:WhatsAppDelivery;
   constructor(private ctx:{storage:DeliveryStorage},private env:Env){}
   async fetch(request:Request):Promise<Response>{
+    const controlRepo=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!});
+    this.delivery??=new WhatsAppDelivery(this.ctx.storage,{state:contact=>controlRepo.whatsappState(contact),pause:message=>controlRepo.whatsappPause(message)});
+    const delivery=this.delivery;
+    if(new URL(request.url).pathname==='/own'){
+      // Keep human intervention independent from a pending generation/timer.
+      try{return Response.json({status:await delivery.observe(await request.json() as OwnMessage)});}
+      catch(e){return Response.json({error:e instanceof AppError?e.code:'control_failed'},{status:503});}
+    }
     const task=this.tail.then(async()=>{
       if(new URL(request.url).pathname==='/purge'){
         const storage=this.ctx.storage as DeliveryStorage & {list(options:{prefix:string}):Promise<Map<string,unknown>>;delete(key:string):Promise<boolean>};
-        for(const key of (await storage.list({prefix:'delivery:'})).keys())await storage.delete(key);
+        for(const prefix of ['delivery:','whatsapp:'])for(const key of (await storage.list({prefix})).keys())await storage.delete(key);
         return Response.json({erased:true});
       }
       const input=await request.json() as Inbound;
       const {repo,provider}=configuredServices(this.env);
-      return processInbound(input,this.ctx.storage,repo,provider,(number,text)=>sendText(this.env,number,text));
+      const checkpoint=delivery.checkpoint(),begin=repo.begin.bind(repo);
+      repo.begin=async message=>delivery.started(checkpoint,await begin(message),message.contact);
+      const response=await processInbound(input,this.ctx.storage,repo,provider,(number,text,options)=>delivery.send(checkpoint,input.contact,()=>sendText(this.env,number,text),options?.handoff));
+      await delivery.reconcile(input.contact);
+      return response;
     });
     this.tail=task.catch(()=>undefined);
     return task;
@@ -82,7 +97,7 @@ export default {
     const clean=new Headers(request.headers);clean.delete('x-ambern-context');request=new Request(request,{headers:clean});
     const rootEnv=env;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.17.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.17.1'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
