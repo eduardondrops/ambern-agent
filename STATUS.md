@@ -1,3 +1,14 @@
+# Status — v0.16.0 — 05/10/2026 UTC
+
+## Procedimentos e mapa operacional da clínica
+
+- Catálogo opcional: nome/aliases, descrição administrativa, consulta de avaliação e vínculos por profissional. Pagamento herda regras gerais ou usa lista específica de convênios/particular. Revisão impede nomes/aliases duplicados, referências ausentes, avaliações incompatíveis, expediente insuficiente e convênios fora da lista. Rascunho e aplicação explícita existentes foram preservados.
+- Etapa Atendimentos tem editor por escolhas e mapa com Clínica, Médicos, Procedimentos, Convênios e Agenda. Busca, filtros, zoom, pan, arraste, seleção e lista acessível. Vínculos persistidos por organização; posições visuais temporárias. Uma agenda geral compartilhada aparece uma vez no grafo e bloqueia conflitos para todos os profissionais vinculados.
+- Pergunta literal sobre procedimento informa somente profissionais cadastrados e oferece avaliação. Interesse durável permite “sim” iniciar coleta sem reservar. Ferramenta de agenda também valida procedimento/profissional/modalidade e revalida propostas após mudanças de catálogo. RAG complementa fatos; não define vínculos, cobertura nem autorização. O catálogo inteiro não é acrescentado ao prompt a cada turno.
+- Novos eventos gerenciados carregam procedimento, nome e modalidade em metadados privados; descrição administrativa e painel identificam avaliação, profissional e pagamento. Remarcação preserva contexto; troca de atendimento limpa o procedimento anterior com PATCH null. Pergunta intercalada sobre outro procedimento exige reapresentação da proposta antes de consentimento. Consultas antigas continuam legíveis.
+- Configuração ativa, profissionais, OAuth, documentos e eventos reais não foram modificados para testar. Nenhum exemplo de rinoplastia ou profissional fictício foi cadastrado na produção. Não houve nova migration, secret ou ativação automática na Evolution.
+- Validação local: 180 testes, lint/typecheck/build e bundle Cloudflare aprovados. Workerd com upstreams simulados validou publicação do catálogo → pergunta de procedimento → coleta → avaliação de 60 min → metadados Google → alteração de motivo → remarcação → cancelamento; regressão de múltiplas agendas também aprovada. Testes de interface com DOM simulado exercitam editor, rascunho, revisão/aplicação, grafo, busca/filtros/zoom e escape. Publicação e verificação remota pendentes neste registro; inspeção visual autenticada e agenda real não são alegadas.
+
 # Status — v0.15.0 — 05/10/2026 UTC
 
 ## Cadastro guiado da clínica e regras operacionais

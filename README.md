@@ -1,8 +1,10 @@
-# Ambern Agent — v0.15.0
+# Ambern Agent — v0.16.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Catálogo de procedimentos com aliases, vínculo ao atendimento de avaliação, profissionais e convênios por vínculo. Mapa interativo na etapa Atendimentos, com busca, zoom, arraste e detalhes; diálogo e ferramenta de agenda usam os vínculos aprovados. Agenda geral compartilhada ou agendas próprias. Guia: [docs/PROCEDURES.md](docs/PROCEDURES.md).
 
 Cadastro guiado em **Clínica e regras**: cinco etapas, rascunho durável, revisão final e aplicação explícita. Regras estruturadas alimentam duração, intervalo, expediente por profissional, convênios/aliases, valores aprovados, prazos de alteração e lembretes. A configuração existente só muda quando o operador aplica a revisão. Guia: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 

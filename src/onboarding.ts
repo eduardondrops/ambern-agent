@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {AppError} from './core.ts';
 import {clinicConfig,clinicHours,serviceDuration,appointmentRules,administrativeInstructions,type ClinicConfig} from './clinic-config.ts';
+import {procedureIssues,clinicGraph} from './procedures.ts';
 import type {CalendarStorage} from './google-calendar.ts';
 export type SetupDraft={clinic:ClinicConfig;revision:number;base_revision:string;updated_at:string};
 export type SetupIssue={step:number;field:string;message:string};
@@ -19,10 +20,11 @@ export function setupIssues(c:ClinicConfig):SetupIssue[]{
  if(c.payment&&!c.payment.private_allowed&&c.payment.insurance_mode!=='listed')add(3,'payment','Habilite particular ou uma lista de convênios aceitos.');
  if(c.payment?.accepted.some(a=>!a.name.trim()))add(3,'payment','Informe o nome de cada convênio.');
  if(c.faq.some(f=>!f.question.trim()||!f.answer.trim()))add(5,'faq','Complete ou remova as perguntas frequentes vazias.');
+ for(const message of procedureIssues(c))add(3,'procedures',message);
  if(!issues.length){try{clinicConfig(JSON.stringify(c),c.professionals[0]!.calendar_id);}catch{add(3,'configuration','Confira os campos e aliases: não podem existir convênios ou aliases repetidos.');}}
  return issues;
 }
-export function setupSummary(c:ClinicConfig){return {name:c.name,assistant:c.assistant_name||'Ana',tone:c.tone||'warm',address:c.address||'',phone:c.phone||'',professionals:c.professionals.map(p=>({id:p.id,name:p.name,calendar_id:p.calendar_id,services:p.services??c.services,hours:[0,1,2,3,4,5,6].map(day=>({day,...clinicHours(c,day,p.id)})).filter(h=>h.open!==undefined)})),services:c.services.map(name=>({name,duration_minutes:serviceDuration(c,name),price:c.service_details?.find(s=>s.name===name)?.price||''})),payment:c.payment??{private_allowed:true,insurance_mode:'unconfigured',accepted:[]},rules:appointmentRules(c),reception:c.reception??{ask_payment:true,reminders_24h:true,handoff_triggers:[]},faq_count:c.faq.length,system_prompt:administrativeInstructions(c)};}
+export function setupSummary(c:ClinicConfig){return {procedures:c.procedures??[],graph:clinicGraph(c),name:c.name,assistant:c.assistant_name||'Ana',tone:c.tone||'warm',address:c.address||'',phone:c.phone||'',professionals:c.professionals.map(p=>({id:p.id,name:p.name,calendar_id:p.calendar_id,services:p.services??c.services,hours:[0,1,2,3,4,5,6].map(day=>({day,...clinicHours(c,day,p.id)})).filter(h=>h.open!==undefined)})),services:c.services.map(name=>({name,duration_minutes:serviceDuration(c,name),price:c.service_details?.find(s=>s.name===name)?.price||''})),payment:c.payment??{private_allowed:true,insurance_mode:'unconfigured',accepted:[]},rules:appointmentRules(c),reception:c.reception??{ask_payment:true,reminders_24h:true,handoff_triggers:[]},faq_count:c.faq.length,system_prompt:administrativeInstructions(c)};}
 // Lives in the existing organization-scoped DO; saving a draft never touches the active configuration.
 export class ClinicSetup {
  constructor(private storage:CalendarStorage,private calendar:string,private active:()=>Promise<ClinicConfig>,private apply:(clinic:ClinicConfig)=>Promise<void>){}

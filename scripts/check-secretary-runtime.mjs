@@ -18,7 +18,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
   if(req.method==='DELETE'){assert.equal(req.headers.get('if-match'),events.get(id).etag);events.delete(id);deletes++;return new Response(null,{status:204});}
   const b=await req.json(),key=req.method==='POST'?b.id:id,old=events.get(key);
   if(req.method==='PATCH')assert.equal(req.headers.get('if-match'),old.etag);
-  eventWrites++;const e={...old,...b,__calendar:calendar,id:key,etag:'etag-'+eventWrites};events.set(key,e);return Response.json(e);
+  eventWrites++;const e={...old,...b,__calendar:calendar,id:key,etag:'etag-'+eventWrites};if(b.extendedProperties?.private){const properties={...old?.extendedProperties?.private,...b.extendedProperties.private};for(const [k,v] of Object.entries(properties))if(v===null)delete properties[k];e.extendedProperties={private:properties};}events.set(key,e);return Response.json(e);
  }
  if(url.hostname==='db.test'){
  dbCalls++;
@@ -44,6 +44,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
     text.startsWith('cancelar consulta')||text.startsWith('tira')?{intent:'cancel'}:
     text==='minhas consultas'?{intent:'list'}:
     text.startsWith('meu nome')?{intent:'answer',name:'Eduardo'}:
+    process.env.PROCEDURES==='1'&&/^\d{4}-\d{2}-\d{2}/.test(text)?{intent:'answer',date,time:'15h'}:
     ['principal','segundo'].includes(text)?{intent:'answer',professional:text}:{intent:'greeting'};
    for(const k of ['service','insurance','professional','period'])if(decision[k]!==undefined)decision[k+'_text']=message;
   }
@@ -71,6 +72,7 @@ try{
   let review=await (await send('/api/panel/onboarding/review','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).json();assert.ok(review.issues.some(i=>i.field==='name'));
   assert.equal((await send('/api/panel/onboarding/publish','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).status,400);
   const complete={...initial.clinic,assistant_name:'Ana',tone:'warm',service_details:initial.clinic.services.map(name=>({name,duration_minutes:name==='Dermatologia'?60:30})),payment:{private_allowed:true,insurance_mode:'listed',accepted:[{name:'Unimed',aliases:[]}]},appointment_rules:{buffer_minutes:15,min_notice_minutes:30,horizon_days:90,cancel_notice_hours:0,move_notice_hours:0},reception:{ask_payment:true,reminders_24h:true,handoff_triggers:['reembolso']}};
+  if(process.env.PROCEDURES==='1')complete.procedures=[{id:'rinoplastia',name:'Rinoplastia',aliases:['cirurgia do nariz'],description:'Avaliação individual.',evaluation_service:'Dermatologia',providers:[{professional_id:initial.clinic.professionals[0].id,payment:{private_allowed:true,insurance_mode:'listed',accepted:['Unimed']}}]}];
   saved=await (await send('/api/panel/onboarding/draft','POST',{clinic:complete,base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).json();
   review=await (await send('/api/panel/onboarding/review','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie)).json();assert.equal(review.issues.length,0);
   const publish=await send('/api/panel/onboarding/publish','POST',{base_revision:initial.revision,draft_revision:saved.draft.revision},cookie);assert.equal(publish.status,200,await publish.clone().text());
@@ -84,9 +86,10 @@ try{
  const next=new Date(Date.now()+86400000);while([0,6].includes(next.getUTCDay()))next.setUTCDate(next.getUTCDate()+1);const day=next.toISOString().slice(0,10);
  const following=new Date(next.getTime()+86400000);while([0,6].includes(following.getUTCDay()))following.setUTCDate(following.getUTCDate()+1);const later=following.toISOString().slice(0,10);
  const chat=async message=>{const r=await send('/api/playground/messages','POST',{conversation_id:id,request_id:randomUUID(),message},cookie);assert.equal(r.status,200,await r.clone().text());return (await r.json()).reply;};
- assert.match(await chat((natural?'qria uma cnsulta de pele pra ':'Agendar consulta de Dermatologia para ')+day+' às 15h'),/telefone/);
- assert.match(await chat('11999990001'),/chama/);assert.match(await chat('Meu nome é Eduardo'),/convênio/);assert.match(await chat('não'),multi?/Qual profissional/:/confirm/);if(multi)assert.match(await chat('principal'),/confirm/);assert.equal(eventWrites,0);
- assert.match(await chat('confirmo'),/confirmada/);const original=[...events.values()][0];if(process.env.ONBOARDING==='1')assert.equal((Date.parse(original.end.dateTime)-Date.parse(original.start.dateTime))/60000,60);
+ if(process.env.PROCEDURES==='1'){assert.match(await chat('Vocês fazer rinoplastia?'),/Sim.*Rinoplastia/);assert.match(await chat('Sim'),/telefone/);}else assert.match(await chat((natural?'qria uma cnsulta de pele pra ':'Agendar consulta de Dermatologia para ')+day+' às 15h'),/telefone/);
+ assert.match(await chat('11999990001'),/chama/);assert.match(await chat('Meu nome é Eduardo'),/convênio/);assert.match(await chat('não'),process.env.PROCEDURES==='1'?/data e horário/:multi?/Qual profissional/:/confirm/);if(process.env.PROCEDURES==='1')assert.match(await chat(day+' às 15h'),/Rinoplastia.*Posso confirmar/);if(multi)assert.match(await chat('principal'),/confirm/);assert.equal(eventWrites,0);
+ assert.match(await chat('confirmo'),/confirmada/);const original=[...events.values()][0];if(process.env.PROCEDURES==='1'){assert.equal(original.extendedProperties.private.ambernProcedure,'rinoplastia');assert.equal(original.extendedProperties.private.ambernInsurance,'false');assert.match(original.description,/Avaliação solicitada sobre: Rinoplastia/);}
+ if(process.env.ONBOARDING==='1')assert.equal((Date.parse(original.end.dateTime)-Date.parse(original.start.dateTime))/60000,60);
  if(process.env.OPERATIONS==='1'){
   assert.equal((await send('/painel')).status,200);
   assert.equal((await send('/api/panel/overview')).status,401);
@@ -99,9 +102,9 @@ try{
  }
 
  assert.match(await chat('Mudar o objetivo de dermatologia para retorno de cirurgia'),/alterar apenas/i);await chat('confirmo');
- assert.equal(events.get(original.id).start.dateTime,original.start.dateTime);assert.match(events.get(original.id).summary,/Retorno de cirurgia/);
+ assert.equal(events.get(original.id).start.dateTime,original.start.dateTime);assert.match(events.get(original.id).summary,/Retorno de cirurgia/);if(process.env.PROCEDURES==='1')assert.equal(events.get(original.id).extendedProperties.private.ambernProcedure,undefined);
  await chat((natural?'não consigo nessa data, troca para ':'Remarcar para ')+later+' às 16h');await chat('confirmo');
- assert.equal(events.size,1);assert.equal(eventWrites,3);assert.match(events.get(original.id).start.dateTime,new RegExp(later+'T16:00'));assert.match(events.get(original.id).summary,/Retorno de cirurgia/);
+ assert.equal(events.size,1);assert.equal(eventWrites,3);assert.match(events.get(original.id).start.dateTime,new RegExp(later+'T16:00'));assert.match(events.get(original.id).summary,/Retorno de cirurgia/);if(process.env.PROCEDURES==='1')assert.equal(events.get(original.id).extendedProperties.private.ambernProcedure,undefined);
  await chat('confirmo');assert.equal(eventWrites,3);
  const second=randomUUID();
  const other=async message=>{const r=await send('/api/playground/messages','POST',{conversation_id:second,request_id:randomUUID(),message},cookie);assert.equal(r.status,200,await r.clone().text());return (await r.json()).reply;};
