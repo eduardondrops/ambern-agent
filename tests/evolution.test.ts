@@ -101,3 +101,9 @@ test('a failure notice cancelled by human intervention is terminal and is not la
  const replay=await processInbound(input(),f.storage,f.repo,f.provider,f.send);
  assert.equal(replay.status,200);assert.equal((await replay.json()).status,'cancelled');assert.equal(f.count(),0);
 });
+
+test('an interrupted in-flight run cancels WhatsApp delivery without sending a generic failure notice',async()=>{
+ const f=fixture();f.repo.finish=async()=>{throw new AppError('conversation_interrupted',409)};
+ const response=await processInbound(input(),f.storage,f.repo,f.provider,f.send);
+ assert.equal(response.status,200);assert.equal((await response.json()).status,'cancelled');assert.equal(f.count(),0);
+});

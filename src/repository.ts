@@ -16,7 +16,7 @@ export class SupabaseRepository implements Repository {
     try {response=await this.transport(this.config.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:this.config.key,Authorization:'Bearer '+this.config.key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('database_unreachable',503);}
     if(!response.ok){
       const data=await response.json().catch(()=>({})) as {message?:string};
-      if(['conversation_busy','request_conflict','conversation_not_found','pause_required','reminder_human_active','conversation_deleting','conversation_deleted','deletion_preview_changed','deletion_scope_conflict','knowledge_capacity'].includes(data.message??'')) throw new AppError(data.message!,409);
+      if(['conversation_interrupted','conversation_busy','request_conflict','conversation_not_found','pause_required','reminder_human_active','conversation_deleting','conversation_deleted','deletion_preview_changed','deletion_scope_conflict','knowledge_capacity'].includes(data.message??'')) throw new AppError(data.message!,409);
       throw new AppError('database_failed',503);
     }
     return response.status===204?null:response.json();
@@ -38,10 +38,12 @@ export class SupabaseRepository implements Repository {
     return rows[0]??null;
   }
   async whatsappPause(message:OwnMessage):Promise<ConversationControl|null>{
-    const state=await this.whatsappState(message.contact);
-    if(!state)return null;
-    await this.rpc('operations_control',{p_org:this.config.organization,p_agent:this.config.agent,p_conversation:state.id,p_request:message.request_id,p_action:'pause',p_content:'Atendimento assumido pelo WhatsApp do consultório.',p_actor:'whatsapp-clinic'});
-    return this.whatsappState(message.contact);
+    if(!/^\d{7,16}@s\.whatsapp\.net$/.test(message.contact))throw new AppError('invalid_contact',400);
+    return this.rpc('whatsapp_handoff',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:message.contact,p_request:message.request_id});
+  }
+  async assertWhatsAppActive(contact:string,version:number){
+    const state=await this.whatsappState(contact);
+    if(!Number.isInteger(version)||!state||!state.ai_enabled||state.deleting||state.control_version!==version)throw new AppError('conversation_interrupted',409);
   }
   async patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{const p=await this.rpc('playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null});if(p&&this.patientContact)await this.rpc('conversation_patient_bind',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:this.patientContact,p_patient:p.id});return p;}
   control(contact:string,request:string,action:string,content:string){return this.rpc('playground_control',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:contact,p_request:request,p_action:action,p_content:content});}

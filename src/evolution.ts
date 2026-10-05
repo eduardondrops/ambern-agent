@@ -93,7 +93,7 @@ export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:
     return json({status:'sent',run_id});
   }catch(e){
     const error=e instanceof AppError?e.code:'processing_failed';
-    if(error==='delivery_cancelled'){
+    if(error==='delivery_cancelled'||error==='conversation_interrupted'){
       await storage.put(key,{status:'cancelled',run_id,error});
       return json({status:'cancelled',run_id});
     }

@@ -105,21 +105,21 @@ test('an own message before the first inbound run stops that run without creatin
  const cp=f.delivery.checkpoint(),s=await f.delivery.started(cp,{status:'pending',run_id:'run',ai_enabled:true},contact);
  assert.equal(s.ai_enabled,false);assert.equal(f.state()!.ai_enabled,false);
 });
-test('Supabase delivery state and pause use trusted organization, agent and resolved conversation',async()=>{
+test('Supabase handoff uses one atomic RPC with trusted organization, agent and contact',async()=>{
  const calls:{url:string;body:any}[]=[];
  let state={id:'conversation',ai_enabled:true,control_version:0,deleting:false};
  const repo=new SupabaseRepository({url:'https://db.test',key:'fake',organization:'trusted-org',agent:'trusted-agent'},async(input,init)=>{
   const url=new URL(String(input));calls.push({url:url.toString(),body:init?.body?JSON.parse(String(init.body)):null});
   if(url.pathname.endsWith('/contacts')){assert.equal(url.searchParams.get('organization_id'),'eq.trusted-org');assert.equal(url.searchParams.get('external_id'),'eq.'+contact);return Response.json([{id:'contact'}]);}
   if(url.pathname.endsWith('/conversations')){assert.equal(url.searchParams.get('organization_id'),'eq.trusted-org');assert.equal(url.searchParams.get('agent_id'),'eq.trusted-agent');return Response.json([state]);}
-  if(url.pathname.endsWith('/operations_control')){state={...state,ai_enabled:false,control_version:1};return Response.json({state:'handoff'});}
+  if(url.pathname.endsWith('/whatsapp_handoff')){state={...state,ai_enabled:false,control_version:1};return Response.json(state);}
   throw Error('unexpected request');
  });
  assert.equal((await repo.whatsappState(contact))?.control_version,0);
  assert.equal((await repo.whatsappPause(own()))?.ai_enabled,false);
  const body=calls.find(x=>x.body)?.body;
- assert.equal(body.p_org,'trusted-org');assert.equal(body.p_agent,'trusted-agent');assert.equal(body.p_conversation,'conversation');
- assert.equal(body.p_action,'pause');
+ assert.equal(body.p_org,'trusted-org');assert.equal(body.p_agent,'trusted-agent');assert.equal(body.p_contact,contact);
+ assert.equal(calls.filter(x=>x.body).length,1);
  await assert.rejects(()=>repo.whatsappState('group@g.us'),/invalid_contact/);
 });
 
@@ -129,4 +129,26 @@ test('legacy begin without a control version reads the current version so resume
  const start=await f.delivery.started(cp,{status:'pending',run_id:'run',ai_enabled:true},contact);
  assert.equal(start.control_version,7);
  assert.equal(await f.delivery.send(cp,contact,f.send),'bot-1');
+});
+
+test('replaying a database-committed handoff after explicit resume never leaves the local pause stuck',async()=>{
+ const f=fixture(),s=f.state()!;s.control_version=4;
+ f.port.pause=async()=>({...s,replay:true});
+ await f.delivery.observe(own());
+ const cp=await f.prepare();
+ assert.equal(await f.delivery.send(cp,contact,f.send),'bot-1');
+});
+test('calendar preflight rejects paused, deleting and stale control before dispatch',async()=>{
+ let state={id:'conversation',ai_enabled:true,control_version:3,deleting:false};
+ const repo=new SupabaseRepository({url:'https://db.test',key:'fake',organization:'org',agent:'agent'},async input=>{
+  return Response.json(String(input).includes('/contacts?')?[{id:'contact'}]:[state]);
+ });
+ await repo.assertWhatsAppActive(contact,3);
+ await assert.rejects(()=>repo.assertWhatsAppActive(contact,2),/conversation_interrupted/);
+ state={...state,ai_enabled:false};await assert.rejects(()=>repo.assertWhatsAppActive(contact,3),/conversation_interrupted/);
+ state={...state,ai_enabled:true,deleting:true};await assert.rejects(()=>repo.assertWhatsAppActive(contact,3),/conversation_interrupted/);
+});
+test('Supabase interruption remains a typed control error rather than a database outage',async()=>{
+ const repo=new SupabaseRepository({url:'https://db.test',key:'fake',organization:'org',agent:'agent'},async()=>Response.json({message:'conversation_interrupted'},{status:400}));
+ await assert.rejects(()=>repo.finish('run','reply','active','fake',{}),(e:unknown)=>e instanceof AppError&&e.code==='conversation_interrupted'&&e.status===409);
 });

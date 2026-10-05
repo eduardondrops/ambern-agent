@@ -266,13 +266,16 @@ export class GoogleCalendarConnection {
     const scope=JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);
     const clinic=body.playground===true?this.activeClinic:undefined;
     if(clinic&&!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(input.contact))throw new AppError('unauthorized',403);
+    const whatsapp=/^\d{7,16}@s\.whatsapp\.net$/.test(input.contact);
+    const controlRepo=whatsapp?new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport):undefined;
+    const checkControl=()=>controlRepo?.assertWhatsAppActive(input.contact,body.control_version)??Promise.resolve();
     const makeEngine=(ownerContact:string,patient?:Patient)=>{
      const owner=createHash('sha256').update(scope+'|'+ownerContact).digest('hex');
      return new BookingEngine(this.ctx.storage,{
-      ready:async()=>{const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},
+      ready:async()=>{await checkControl();const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},
       get:(id,p)=>this.getAppointment(id,owner,p),occupied:(start,end,exclude,p)=>this.occupied(start,end,exclude,p),
-      remove:async(id,etag,p)=>{await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
-      write:(value,o,create,etag)=>this.writeAppointment(value,o,create,etag),
+      remove:async(id,etag,p)=>{await checkControl();await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
+      write:async(value,o,create,etag)=>{await checkControl();return this.writeAppointment(value,o,create,etag);},
       changed:async(kind,value,previous)=>{
        if(!clinic||!patient)return;
        await this.operations().record(kind,value,{owner,patient,contact:input.contact,calendar_id:this.calendarFor(value.professional)},previous);

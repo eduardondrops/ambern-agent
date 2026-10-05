@@ -282,3 +282,12 @@ Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agen
 - [x] Interrupção por mensagem própria da instância, deduplicação de ecos e retomada explícita.
 - [ ] Validar pausa/retomada em WhatsApp físico com a Evolution instalada, sem automações concorrentes.
 - [ ] Levar a secretária completa aprovada no playground ao Evolution por clínica.
+
+
+## Incremento v0.17.2 — handoff em processamento
+
+- [x] Pausa automática atômica mesmo durante execução pendente; rejeição de conclusão/memória antiga.
+- [x] Intervenção antes da primeira mensagem da IA cria somente a conversa pausada.
+- [x] Painel com origem WhatsApp, retomada explícita e distinção de interrupções.
+- [x] Revalidar controle antes das mutações Google na rota WhatsApp.
+- [ ] Demonstrar intervenção/retomada em aparelho físico na Evolution instalada.
