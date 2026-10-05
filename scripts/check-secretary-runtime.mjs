@@ -3,7 +3,7 @@ import {randomUUID,createECDH,randomBytes} from 'node:crypto';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const bundle=await build({entryPoints:['src/worker.ts'],bundle:true,write:false,format:'esm',platform:'browser',external:['node:crypto']});
-const token='t'.repeat(48),origin='https://worker.test';let modelCalls=0,dbCalls=0,eventWrites=0;const events=new Map(),patients=new Map();let deletes=0,pushes=0;
+const token='t'.repeat(48),origin='https://worker.test';let modelCalls=0,dbCalls=0,eventWrites=0;const events=new Map(),patients=new Map();let deletes=0,pushes=0;const operationRecords=[],reminderMessages=[];
 const multi=process.env.SECRETARY_MULTI==='1',natural=process.env.NATURAL_LANGUAGE==='1';
 const clinic={name:'Teste',services:['Dermatologia','Retorno de cirurgia'],professionals:[{id:'principal',name:'Principal',calendar_id:'calendar'},{id:'segundo',name:'Segundo',calendar_id:'other-calendar'}],hours:{weekdays:[1,2,3,4,5],open:480,close:1080},faq:[]};
 const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-29',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,durableObjects:{CLINIC_NOTIFICATIONS:{className:'ClinicNotifications',useSQLite:true},GOOGLE_CALENDAR_CONNECTIONS:{className:'GoogleCalendarConnection',useSQLite:true},WHATSAPP_CONVERSATIONS:{className:'WhatsAppConversation',useSQLite:true}},bindings:{...(multi?{PLAYGROUND_CLINIC_CONFIG:JSON.stringify(clinic)}:{}),ENABLE_PLAYGROUND_SECRETARY:'true',ENABLE_AGENT_TEST_ENDPOINT:'true',ENABLE_CALENDAR_BOOKING:'true',AGENT_TEST_TOKEN:token,LLM_PROVIDER:'openrouter',OPENROUTER_MODEL:'fake',OPENROUTER_API_KEY:'fake',SUPABASE_URL:'https://db.test',SUPABASE_SECRET_KEY:'fake',ORGANIZATION_ID:'org',AGENT_ID:'agent',GOOGLE_CLIENT_ID:'mock',GOOGLE_CLIENT_SECRET:'mock',GOOGLE_REDIRECT_URI:origin+'/api/calendar/callback',GOOGLE_CALENDAR_ID:'calendar'},outboundService:async req=>{
@@ -23,9 +23,12 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
  if(url.hostname==='db.test'){
  dbCalls++;
  if(url.pathname.endsWith('/playground_patient')){const b=await req.json();if(b.p_name&&!patients.has(b.p_phone))patients.set(b.p_phone,{id:randomUUID(),name:b.p_name,phone:b.p_phone,insurance:b.p_insurance});return Response.json(patients.get(b.p_phone)??null);}
- if(url.pathname.endsWith('/agent_begin_v4')){const b=await req.json();assert.match(b.p_contact,/^web-/);return Response.json({status:'pending',run_id:randomUUID(),ai_enabled:true,facts:{},memory:{}});}
+ if((url.pathname.endsWith('/agent_begin_v4')||url.pathname.endsWith('/agent_begin_v5'))){const b=await req.json();assert.match(b.p_contact,/^web-/);return Response.json({status:'pending',run_id:randomUUID(),ai_enabled:true,facts:{},memory:{}});}
  if(url.pathname.endsWith('/agent_finish_v2'))return new Response(null,{status:204});
  if(url.pathname.endsWith('/contacts'))return Response.json([]);
+ if(url.pathname.endsWith('/operational_record')){operationRecords.push(await req.json());return new Response(null,{status:204});}
+ if(url.pathname.endsWith('/operations_message')){reminderMessages.push(await req.json());return Response.json(randomUUID());}
+ if(url.pathname.endsWith('/operations_conversations'))return Response.json([]);
  }
  if(url.hostname==='openrouter.ai'){
   modelCalls++;const b=await req.json(),last=b.messages.at(-1);
@@ -69,6 +72,17 @@ try{
  assert.match(await chat((natural?'qria uma cnsulta de pele pra ':'Agendar consulta de Dermatologia para ')+day+' às 15h'),/telefone/);
  assert.match(await chat('11999990001'),/chama/);assert.match(await chat('Meu nome é Eduardo'),/convênio/);assert.match(await chat('não'),multi?/Qual profissional/:/confirm/);if(multi)assert.match(await chat('principal'),/confirm/);assert.equal(eventWrites,0);
  assert.match(await chat('confirmo'),/confirmada/);const original=[...events.values()][0];
+ if(process.env.OPERATIONS==='1'){
+  assert.equal((await send('/painel')).status,200);
+  assert.equal((await send('/api/panel/overview')).status,401);
+  const read=await send('/api/panel/overview','GET',undefined,cookie);assert.equal(read.status,200,await read.clone().text());
+  const operations=await read.json();assert.equal(operations.appointments.length,1);assert.equal(operations.appointments[0].status,'booked');assert.ok(operationRecords.length>=1);
+  assert.equal((await send('/api/panel/simulate-reminder','POST',{id:original.id},cookie)).status,200);
+  assert.equal(reminderMessages.length,1);
+  assert.match(await chat('sim'),/presença está confirmada/);assert.equal(eventWrites,1);
+  const present=await (await send('/api/panel/overview','GET',undefined,cookie)).json();assert.equal(present.appointments[0].presence,'confirmed');
+ }
+
  assert.match(await chat('Mudar o objetivo de dermatologia para retorno de cirurgia'),/alterar apenas/i);await chat('confirmo');
  assert.equal(events.get(original.id).start.dateTime,original.start.dateTime);assert.match(events.get(original.id).summary,/Retorno de cirurgia/);
  await chat((natural?'não consigo nessa data, troca para ':'Remarcar para ')+later+' às 16h');await chat('confirmo');
@@ -86,5 +100,6 @@ try{
  }
  for(let i=0;i<30&&pushes===0;i++)await new Promise(r=>setTimeout(r,200));
  assert.ok(pushes>=1,'confirmed booking must reach push provider through both durable outboxes');
+ if(process.env.OPERATIONS==='1'){const final=await(await send('/api/panel/overview','GET',undefined,cookie)).json();assert.equal(final.appointments[0].status,'cancelled');assert.equal(final.appointments[0].reminder_status,'cancelled');assert.equal(reminderMessages.length,1);}
  console.log('Secretary workerd: authenticated patient intake/reuse, Google OAuth, booking, reason change, reschedule, conditional DELETE 204, duplicate confirmation and no Evolution dependency passed (mock upstreams).');
 }finally{await mf.dispose();}

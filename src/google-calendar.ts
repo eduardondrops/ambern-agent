@@ -1,3 +1,6 @@
+import {OperationsService,type OperationalAppointment} from './operations.ts';
+import {affirmative} from './dialogue.ts';
+import type {Patient} from './secretary.ts';
 import {notificationNamespace,notificationStub,type PushNotice} from './notifications.ts';
 import {clinicConfig} from './clinic-config.ts';
 import {ChatProvider} from './provider.ts';
@@ -10,7 +13,7 @@ import {BookingEngine,type Appointment} from './booking.ts';
 import {createHash} from 'node:crypto';
 import {playgroundSession} from './playground.ts';
 export type CalendarEnv=Record<string,string|undefined>;
-export interface CalendarStorage {get<T>(key:string):Promise<T|undefined>;put<T>(key:string,value:T):Promise<void>;delete(key:string):Promise<boolean>;setAlarm(time:number):Promise<void>}
+export interface CalendarStorage {get<T>(key:string):Promise<T|undefined>;put<T>(key:string,value:T):Promise<void>;delete(key:string):Promise<boolean>;setAlarm(time:number):Promise<void>;list?<T>(options:{prefix:string}):Promise<Map<string,T>>}
 export interface CalendarNamespace {idFromName(name:string):unknown;get(id:unknown):{fetch(request:Request):Promise<Response>}}
 const scopes=['https://www.googleapis.com/auth/calendar.freebusy','https://www.googleapis.com/auth/calendar.events'];
 const oauthCookie='__Host-ambern_google_oauth';
@@ -21,16 +24,46 @@ const required=['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','GOOGLE_REDIRECT_URI',
 type StoredToken={refresh:string;access:string;expires:number;calendar:string;client:string;organization:string;scopes?:string[]};
 type Pending={state:string;expires:number};
 export class GoogleCalendarConnection {
+ private activeClinic:ReturnType<typeof clinicConfig>|undefined;
  private tail:Promise<unknown>=Promise.resolve();
  constructor(private ctx:{storage:CalendarStorage},private env:CalendarEnv,private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
+ private repository(){return new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);}
+ private async clinic(){return clinicConfig(await this.ctx.storage.get<string>('clinic-config')??this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);}
+ private operations(){return new OperationsService(this.ctx.storage,{
+  verify:a=>this.getAppointment(a.id,a.owner,a.professional),
+  mirror:e=>this.repository().rpc('operational_record',{p_org:this.env.ORGANIZATION_ID,p_agent:this.env.AGENT_ID,p_event:e}),
+  deliver:async(a,text,id)=>{
+   if(a.channel!=='playground')throw new AppError('reminder_channel_not_active',503);
+   const hex=id.slice(0,32),request=hex.slice(0,8)+'-'+hex.slice(8,12)+'-4'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+hex.slice(20);
+   return this.repository().rpc('operations_message',{p_org:this.env.ORGANIZATION_ID,p_agent:this.env.AGENT_ID,p_contact:a.contact,p_request:request,p_content:text});
+  }
+ });}
+ private async backfill(){
+  if(!this.ctx.storage.list)return;
+  const scope=JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);
+  const sessions=await this.ctx.storage.list<{patient?:Patient}>({prefix:'secretary:'});
+  const current=(await this.operations().snapshot()).appointments;
+  for(const [key,s] of sessions){if(!/^secretary:[a-f0-9]{64}$/.test(key)||!s.patient)continue;
+   const owner=createHash('sha256').update(scope+'|patient-'+s.patient.id).digest('hex');
+   const appointments=await this.ctx.storage.get<Appointment[]>('appointments:'+owner)??[];
+   for(const a of appointments){if(current.some(v=>v.id===a.id))continue;
+    // Locate only server-generated web contacts belonging to a persisted secretary session.
+    const contacts=await this.repository().select('contacts',{select:'external_id',external_id:'like.web-*',limit:'1000'});
+    const ct=contacts.find(c=>createHash('sha256').update(scope+'|'+c.external_id).digest('hex')===key.slice(10));
+    if(ct){await this.operations().record('create',a,{owner,patient:s.patient,contact:ct.external_id,calendar_id:this.calendarFor(a.professional)});current.push({...a} as OperationalAppointment);}
+   }
+  }
+ }
  private async schedule(){
   const oauth=await this.ctx.storage.get<Pending>('pending');
   const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox');
-  const times=[...(oauth?[oauth.expires]:[]),...(outbox?.notices.length?[outbox.next]:[])];
+  const op=await this.operations().next();
+  const times=[...(op?[op]:[]),...(oauth?[oauth.expires]:[]),...(outbox?.notices.length?[outbox.next]:[])];
   if(times.length)await this.ctx.storage.setAlarm(Math.max(Date.now()+1000,Math.min(...times)));
  }
  alarm(){
   const task=this.tail.then(async()=>{
+   this.activeClinic=await this.clinic();
    const oauth=await this.ctx.storage.get<Pending>('pending');if(oauth&&oauth.expires<=Date.now())await this.ctx.storage.delete('pending');
    const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox'),ns=notificationNamespace(this.env);
    if(outbox?.notices.length&&outbox.next<=Date.now()&&ns){
@@ -40,6 +73,7 @@ export class GoogleCalendarConnection {
     }
     if(remaining.length)await this.ctx.storage.put('push-outbox',{next:Date.now()+60000,notices:remaining});else await this.ctx.storage.delete('push-outbox');
    }
+   await this.operations().tick();
    await this.schedule();
   });this.tail=task.catch(()=>undefined);return task;
  }
@@ -95,7 +129,7 @@ export class GoogleCalendarConnection {
   if(Date.parse(event.end.dateTime)-Date.parse(event.start.dateTime)!==30*60000||event.summary!=='[DEMO Ambern] '+p.ambernService+' — '+p.ambernName)throw new AppError('booking_external_change',409);
   return {id:event.id,name:p.ambernName,service:p.ambernService,start:event.start.dateTime,end:event.end.dateTime,etag:event.etag,operation:p.ambernOperation,...(p.ambernProfessional?{professional:p.ambernProfessional}:{})};
  }
- private calendarFor(professional?:string){if(!professional)return this.env.GOOGLE_CALENDAR_ID!;const p=clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!).professionals.find(p=>p.id===professional);if(!p)throw new AppError('booking_professional_unavailable',409);return p.calendar_id;}
+ private calendarFor(professional?:string){if(!professional)return this.env.GOOGLE_CALENDAR_ID!;const p=this.activeClinic??clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!);const found=p.professionals.find(p=>p.id===professional);if(!found)throw new AppError('booking_professional_unavailable',409);return found.calendar_id;}
  private async getAppointment(id:string,owner:string,professional?:string){const a=this.decodeAppointment(await this.eventRequest('/'+encodeURIComponent(id),'GET',undefined,undefined,this.calendarFor(professional)),owner);if(a&&a.professional!==professional)throw new AppError('booking_external_change',409);return a;}
  private async occupied(start:string,end:string,exclude?:string,professional?:string):Promise<{start:string;end:string}[]>{
   if(!exclude)return this.busy(await this.access(),start,end,this.calendarFor(professional));
@@ -114,8 +148,20 @@ export class GoogleCalendarConnection {
  }
  private async handle(req:Request):Promise<Response>{
   const action=new URL(req.url).pathname;
+  this.activeClinic=await this.clinic();
   let callbackOrigin:string|undefined;
   try{
+   if(action==='/operations'){
+    await this.backfill();await this.operations().tick();await this.schedule();return json(await this.operations().snapshot());
+   }
+   if(action==='/simulate-reminder'){const b=await req.json() as {id:string};await this.operations().simulate(b.id);await this.schedule();return json({simulated:true});}
+   if(action==='/configuration'){
+    if(req.method==='GET')return json({clinic:this.activeClinic});
+    const b=await req.json();const next=clinicConfig(JSON.stringify(b),this.env.GOOGLE_CALENDAR_ID!);
+    const future=(await this.operations().snapshot()).appointments.filter(a=>a.status==='booked'&&Date.parse(a.end)>Date.now());
+    if(future.some(a=>!next.professionals.some(p=>p.id===a.professional&&p.calendar_id===a.calendar_id)))throw new AppError('configuration_has_future_appointments',409);
+    await this.ctx.storage.put('clinic-config',JSON.stringify(next));this.activeClinic=next;return json({saved:true});
+   }
    const missing=required.filter(k=>!this.env[k]);
    if(action==='/status'){
     let connected=false;try{await this.stored();connected=true;}catch{}
@@ -130,31 +176,38 @@ export class GoogleCalendarConnection {
     if(body.agent!==this.env.AGENT_ID)throw new AppError('unauthorized',403);
     const input=parseInput(body.input);
     const scope=JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);
-    const clinic=body.playground===true?clinicConfig(this.env.PLAYGROUND_CLINIC_CONFIG,this.env.GOOGLE_CALENDAR_ID!):undefined;
+    const clinic=body.playground===true?this.activeClinic:undefined;
     if(clinic&&!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(input.contact))throw new AppError('unauthorized',403);
-    const makeEngine=(ownerContact:string)=>{
+    const makeEngine=(ownerContact:string,patient?:Patient)=>{
      const owner=createHash('sha256').update(scope+'|'+ownerContact).digest('hex');
      return new BookingEngine(this.ctx.storage,{
       ready:async()=>{const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},
       get:(id,p)=>this.getAppointment(id,owner,p),occupied:(start,end,exclude,p)=>this.occupied(start,end,exclude,p),
       remove:async(id,etag,p)=>{await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
       write:(value,o,create,etag)=>this.writeAppointment(value,o,create,etag),
-      confirmed:async value=>{
-       if(!clinic)return;
-       const ns=notificationNamespace(this.env);if(!ns)return;
-       const time=new Date(value.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
-       const eid=Buffer.from(value.id+' '+this.calendarFor(value.professional)).toString('base64url');
-       const notice:PushNotice={id:value.operation,title:'Ambern · Nova consulta confirmada',body:time+' (São Paulo). Toque para consultar a agenda.',url:'https://calendar.google.com/calendar/event?eid='+eid};
-       const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
-       if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);
-       await this.ctx.storage.put('push-outbox',outbox);await this.schedule();
+      changed:async(kind,value,previous)=>{
+       if(!clinic||!patient)return;
+       await this.operations().record(kind,value,{owner,patient,contact:input.contact,calendar_id:this.calendarFor(value.professional)},previous);
+       if(kind!=='reason'&&notificationNamespace(this.env)){
+        const time=new Date(value.start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
+        const eid=Buffer.from(value.id+' '+this.calendarFor(value.professional)).toString('base64url');
+        const title=kind==='create'?'Nova consulta confirmada':kind==='move'?'Consulta remarcada':'Consulta cancelada';
+        const notice:PushNotice={id:value.operation,title:'Ambern · '+title,body:time+' (São Paulo). Toque para consultar.',url:kind==='cancel'?'/painel#agenda':'https://calendar.google.com/calendar/event?eid='+eid};
+        const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
+        if(!outbox.notices.some(n=>n.id===notice.id))outbox.notices.push(notice);
+        await this.ctx.storage.put('push-outbox',outbox);
+       }
+       await this.schedule();
       }
      },scope,Date.now,clinic?{clinic,ownerContact}:undefined);
     };
     if(clinic){
      const patients=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);
      const provider=new ChatProvider({timeoutMs:15000,fallbackModel:this.env.LLM_PROVIDER!=='openai'&&this.env.PLAYGROUND_LLM_MODEL?this.env.OPENROUTER_MODEL:undefined,provider:this.env.LLM_PROVIDER==='openai'?'openai':'openrouter',key:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_API_KEY:this.env.OPENROUTER_API_KEY)!,model:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_MODEL:(this.env.PLAYGROUND_LLM_MODEL??this.env.OPENROUTER_MODEL))!},this.transport);
-     const secretary=new ConversationalSecretary(this.ctx.storage,patients,clinic,scope,provider,patient=>makeEngine('patient-'+patient.id));
+     const saved=await this.ctx.storage.get<{patient?:Patient}>('secretary:'+createHash('sha256').update(scope+'|'+input.contact).digest('hex'));
+     const pendingBooking=saved?.patient?await makeEngine('patient-'+saved.patient.id,saved.patient).context(input.contact):undefined;
+     if(!pendingBooking?.proposal&&!pendingBooking?.draft&&(affirmative(input.message)||/^(confirmo (?:minha )?presenca|vou sim|estarei ai|estarei presente|pode confirmar minha presenca)[.!]?$/i.test(input.message.normalize('NFD').replace(/[\u0300-\u036f]/g,'')))&&await this.operations().confirmPresence(input.contact)){await this.schedule();return json({reply:'Obrigada! Sua presença está confirmada. Até a consulta.'});}
+     const secretary=new ConversationalSecretary(this.ctx.storage,patients,clinic,scope,provider,patient=>makeEngine('patient-'+patient.id,patient));
      return json(await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]));
     }
     return json(await makeEngine(input.contact).handle(input,readMemory(body.memory)));

@@ -1,4 +1,4 @@
-# Ambern Agent — v0.11.2
+# Ambern Agent — v0.12.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
@@ -6,7 +6,7 @@ Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínic
 
 Implementados: API local protegida, gateway OpenRouter/OpenAI, classificação de intenção com saída validada, respostas administrativas derivadas de dados cadastrados, pausa para humano, Supabase com RLS, RPCs transacionais, deduplicação e exclusão mútua por conversa.
 
-M1 validado localmente e no Cloudflare. Webhook Evolution implantado e resposta real no WhatsApp confirmada pelo usuário em 29/09/2026. A versão 0.2.0 registra essa base funcional de texto. Playground e Google Calendar foram adicionados em versões posteriores; áudio e painel operacional permanecem pendentes. Consulte STATUS.md para o estado atual e os limites da validação.
+M1 validado localmente e no Cloudflare. Webhook Evolution implantado e resposta real no WhatsApp confirmada pelo usuário em 29/09/2026. A versão 0.2.0 registra essa base funcional de texto. Playground e Google Calendar foram adicionados em versões posteriores; áudio e ativação do novo fluxo operacional no Evolution permanecem pendentes. Consulte STATUS.md para o estado atual e os limites da validação.
 
 ## Executar
 
@@ -265,3 +265,7 @@ Respostas como “Sim confirma” aprovam a proposta atual. “09” após horá
 ## Continuidade e correções de data — v0.11.2
 
 Saudações de retorno preservam a etapa e o cadastro, sem reapresentação. Datas com ponto (12.10) são aceitas; “na outra segunda” usa o dia discutido e “sem ser essa, na próxima” avança uma semana. Horário escrito pelo paciente prevalece sobre uma opção inferida pelo modelo. Respostas simples de convênio/particular são coletadas sem depender da interpretação do provedor.
+
+## Painel e acompanhamento — v0.12.0
+
+Abra `/painel` com o acesso administrativo existente. Conversas, intervenção humana, agenda, presença, lembretes de 24h simulados, configuração da clínica e avisos push de remarcação/cancelamento. Detalhes e limites: [docs/OPERATIONS.md](docs/OPERATIONS.md).

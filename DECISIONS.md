@@ -50,3 +50,7 @@ No playground, o modelo fixo é prioritário; o `OPENROUTER_MODEL` já configura
 - 2026-10-04: pedidos de cancelamento global não viram cancelamento de uma consulta individual. Bloqueio remove a proposta pendente e também intercepta aprovação de proposta antiga gerada por esse pedido antes do upgrade. Conversa/testes fornecidos não autorizam apagar a agenda real.
 
 - 2026-10-04: v0.11.2 preserva continuidade em saudações e usa aritmética contextual para correções de semana. Datas/horas explícitas prevalecem sobre índices de opções propostos pelo LLM; referências ordinais permanecem suportadas quando não conflitam. Não reprocessar automaticamente consultas antigas afetadas pelo bug.
+
+- 2026-10-05 UTC (04/10 em São Paulo): painel operacional e follow-up primeiro no simulador, conforme sequência acordada. Telefones fictícios não viram destinatários Evolution. DO mantém coordenação/alarme/outbox; Postgres oferece espelho operacional com RLS. Presença não é o estado de criação da consulta; falta de resposta não cancela.
+- 2026-10-05: push inclui move/cancel após sucesso da agenda, sem reexecutar a operação por falha da notificação. Edits externos invalidam lembrete antigo durante verificação; sync incremental e filtros de aparelho por profissional permanecem backlog.
+- 2026-10-05: painel usa sessão administrativa atual. Notas humanas ficam auditadas, entram em contexto limitado na retomada e não autorizam ferramentas. Contas individuais e envio humano no WhatsApp ainda não são alegados.

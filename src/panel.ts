@@ -1,0 +1,50 @@
+import {AppError} from './core.ts';
+import {playgroundSession} from './playground.ts';
+import {SupabaseRepository} from './repository.ts';
+import {calendarRoute,type CalendarNamespace} from './google-calendar.ts';
+import {notificationsRoute} from './notifications.ts';
+import {createHash} from 'node:crypto';
+import type {Env} from './worker.ts';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+export async function panelRoute(req:Request,env:Env,transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){
+ const url=new URL(req.url),path=url.pathname.slice('/api/panel/'.length);
+ const sid=env.AGENT_TEST_TOKEN&&playgroundSession(req,env.AGENT_TEST_TOKEN);
+ if(!sid)return json({error:'unauthorized'},401);
+ if(req.method!=='GET'&&req.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
+ const repo=new SupabaseRepository({url:env.SUPABASE_URL!,key:(env.SUPABASE_SECRET_KEY??env.SUPABASE_SERVICE_ROLE_KEY)!,organization:env.ORGANIZATION_ID!,agent:env.AGENT_ID!},transport);
+ const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
+ const call=(action:string,body?:unknown)=>{if(!ns)throw new AppError('calendar_not_configured',503);return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action,{method:body===undefined?'GET':'POST',...(body===undefined?{}:{body:JSON.stringify(body)})}));};
+ try{
+  if(path==='overview'&&req.method==='GET'){
+   const [conversations,appointments,calendar,push]=await Promise.all([repo.rpc('operations_conversations',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_offset:Math.max(0,Number(url.searchParams.get('offset'))||0)}),call('operations').then(r=>r.json()),calendarRoute(new Request(url.origin+'/api/calendar/status',{headers:req.headers}),env,ns).then(r=>r.json()),notificationsRoute(new Request(url.origin+'/api/notifications/status',{headers:req.headers}),env).then(r=>r.json())]);
+   return json({conversations,...appointments as object,calendar,push,identity:'Ambern · acesso administrativo',channel:'playground',whatsapp:env.EVOLUTION_API_URL&&env.EVOLUTION_INSTANCE?'configured':'missing',model:env.PLAYGROUND_LLM_MODEL??env.OPENROUTER_MODEL});
+  }
+  if(path==='configuration'&&req.method==='GET')return call('configuration');
+  const detail=path.match(/^conversations\/([a-f0-9-]+)$/i);
+  if(detail&&req.method==='GET'){
+   if(!uuid.test(detail[1]!))throw new AppError('invalid_input',400);
+   const c=await repo.select('conversations',{select:'id,state,ai_enabled,memory,contact_id,control_version',id:'eq.'+detail[1],agent_id:'eq.'+env.AGENT_ID,limit:'1'});
+   if(!c[0])throw new AppError('conversation_not_found',404);
+   const [runs,actions,op,contacts]=await Promise.all([repo.select('agent_runs',{select:'id,input,reply,status,error_code,model,created_at',conversation_id:'eq.'+detail[1],order:'created_at.desc,id.desc',limit:'60'}),repo.select('playground_actions',{select:'id,action,content,created_at',conversation_id:'eq.'+detail[1],order:'created_at.desc',limit:'40'}),repo.select('operator_messages',{select:'id,kind,content,actor,delivery,created_at',conversation_id:'eq.'+detail[1],order:'created_at.desc',limit:'60'}),repo.select('contacts',{select:'external_id',id:'eq.'+c[0].contact_id,limit:'1'})]);
+   return json({conversation:{...c[0],external_id:contacts[0]?.external_id},runs:runs.reverse(),actions:[...actions,...op.map(a=>({...a,action:a.kind}))].sort((a,b)=>a.created_at.localeCompare(b.created_at))});
+  }
+  if(req.method!=='POST')return json({error:'not_found'},404);
+  if(!req.headers.get('content-type')?.includes('application/json'))throw new AppError('unsupported_media_type',415);
+  const text=await req.text();if(text.length>16000)throw new AppError('payload_too_large',413);
+  let b:any;try{b=JSON.parse(text);}catch{throw new AppError('invalid_json',400);}
+  if(!b||typeof b!=='object'||Array.isArray(b))throw new AppError('invalid_input',400);
+  if(path==='control'){
+   if(Object.keys(b).some(k=>!['conversation_id','request_id','action','content'].includes(k))||!uuid.test(b.conversation_id)||!uuid.test(b.request_id)||!['pause','resume','note'].includes(b.action)||typeof b.content!=='string'||b.content.length>2000)throw new AppError('invalid_input',400);
+   // Existing web sessions may be managed globally only on this authenticated operator surface.
+   const rows=await repo.select('conversations',{select:'contact_id',id:'eq.'+b.conversation_id,agent_id:'eq.'+env.AGENT_ID,limit:'1'});
+   if(!rows[0])throw new AppError('conversation_not_found',404);
+   const ct=await repo.select('contacts',{select:'external_id',id:'eq.'+rows[0].contact_id,limit:'1'});
+   if(b.action==='note'&&!ct[0]?.external_id?.startsWith('web-'))throw new AppError('operator_whatsapp_delivery_not_active',409);
+   return json(await repo.rpc('operations_control',{p_org:env.ORGANIZATION_ID,p_agent:env.AGENT_ID,p_conversation:b.conversation_id,p_request:b.request_id,p_action:b.action,p_content:b.content,p_actor:'admin-session-'+createHash('sha256').update(sid).digest('hex').slice(0,16)}));
+  }
+  if(path==='simulate-reminder'){if(Object.keys(b).some(k=>k!=='id')||typeof b.id!=='string'||b.id.length>200)throw new AppError('invalid_input',400);return call('simulate-reminder',b);}
+  if(path==='configuration')return call('configuration',b);
+  return json({error:'not_found'},404);
+ }catch(e){return json({error:e instanceof AppError?e.code:'panel_failed'},e instanceof AppError?e.status:500);}
+}

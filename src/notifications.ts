@@ -51,7 +51,7 @@ export class ClinicNotifications {
    }
    if(path==='/enqueue'){
     const notice=body as PushNotice;
-    if(!/^[a-zA-Z0-9-]{1,100}$/.test(notice.id)||notice.title.length>100||notice.body.length>300||!notice.url.startsWith('https://calendar.google.com/calendar/'))throw new AppError('push_invalid_notice',400);
+    if(!/^[a-zA-Z0-9-]{1,100}$/.test(notice.id)||notice.title.length>100||notice.body.length>300||!(notice.url.startsWith('https://calendar.google.com/calendar/')||/^\/painel(?:#[a-z]+)?$/.test(notice.url)))throw new AppError('push_invalid_notice',400);
     await this.enqueue(d,notice);return json({queued:true});
    }
    return json({error:'not_found'},404);

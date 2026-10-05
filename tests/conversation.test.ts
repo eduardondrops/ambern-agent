@@ -179,3 +179,17 @@ test('explicit calendar date with matching weekday overrides the nearest weekday
  assert.equal((await planTurn('quero segunda feira dia 12.10',c,provider,Date.parse('2026-10-04T18:00:00-03:00'))).day,'2026-10-12');
  assert.equal((await planTurn('quero terça feira dia 12.10',c,provider,Date.parse('2026-10-04T18:00:00-03:00'))).intent,'clarify');
 });
+
+test('Lula regression: question about 16h preserves the known Tuesday without model interpretation',async()=>{
+ const f=fixture();await f.register();assert.match((await f.send('As 16h nao tem?')).reply,/05\/10\/2026, 16:00/);assert.equal(f.writes(),0);await f.send('sim');assert.equal([...f.events.values()][0]!.start,'2026-10-05T16:00:00-03:00');
+});
+test('natural cancellation consent and truncated affirmative resolve the current cancellation only',async()=>{
+ for(const consent of ['Sim confirma o cancelamento.','Sim cancel']){const f=fixture();await f.register();await f.send('sim');await f.send('cancela minha consulta',{intent:'cancel'});assert.match((await f.send(consent)).reply,/cancelada/);assert.equal(f.deletes(),1);}
+});
+test('repeated misunderstandings pause for a human instead of producing an endless loop',async()=>{
+ const f=fixture();await f.register();await f.send('sim');await f.send('algo que nao entendeu');const result=await f.send('novamente algo que nao entendeu');assert.equal(result.state,'handoff');assert.equal(f.writes(),1);
+});
+
+test('operator resume refreshes contextual history while durable patient and appointments remain',async()=>{
+ const f=fixture();await f.register();await f.send('sim');f.resume();await f.send('oi');assert.equal(f.patients.size,1);assert.equal(f.events.size,1);assert.equal(f.writes(),1);
+});

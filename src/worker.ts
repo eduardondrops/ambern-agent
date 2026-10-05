@@ -1,3 +1,5 @@
+import {panelRoute} from './panel.ts';
+import {panelAsset} from './panel-ui.ts';
 import {notificationsRoute} from './notifications.ts';
 export {ClinicNotifications} from './notifications.ts';
 import {AppError} from './core.ts';
@@ -69,10 +71,12 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.11.2'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.12.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
+      if(path.startsWith('/api/panel/'))return panelRoute(request,env);
+      const panel=request.method==='GET'?panelAsset(path):null;if(panel)return panel;
       if(path.startsWith('/api/notifications/'))return notificationsRoute(request,env);
       if(path.startsWith('/api/calendar/'))return calendarRoute(request,env,(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS);
       if(path==='/'&&request.method==='GET')return Response.redirect(new URL('/playground',request.url),302);

@@ -10,6 +10,7 @@ export type Appointment={id:string;name:string;service:string;start:string;end:s
 export interface BookingCalendar {
  ready():Promise<void>;
  confirmed?(value:Appointment):Promise<void>;
+ changed?(kind:'create'|'move'|'reason'|'cancel',value:Appointment,previous?:Appointment):Promise<void>;
  get(id:string,professional?:string):Promise<Appointment|null>;
  occupied(start:string,end:string,exclude?:string,professional?:string):Promise<{start:string;end:string}[]>;
  remove?(id:string,etag:string,professional?:string):Promise<void>;
@@ -79,6 +80,7 @@ export class BookingEngine {
   };
   const complete=async(p:Proposal,a:Appointment)=>{
    if(!same(a,p.target)||a.operation!==p.id)throw new AppError('booking_uncertain',503);
+   await this.calendar.changed?.(p.draft.kind,a,p.draft.base);
    if(p.draft.kind==='create')await this.calendar.confirmed?.(a);
    state.appointment=a;if(clinic)state.appointments=[...(state.appointments??[]).filter(e=>e.id!==a.id),a];delete state.operation;
    if(clinic)clearJournal=true;delete state.proposal;delete state.draft;delete state.options;
@@ -89,7 +91,7 @@ export class BookingEngine {
   // An interrupted write is reconciled by its stored operation marker. Never blindly resend it.
   if(state.operation){
    await this.calendar.ready();const actual=await get(state.operation.target);
-   if(state.operation.draft.kind==='cancel'&&!actual){const id=state.operation.target.id;state.appointments=(state.appointments??[]).filter(a=>a.id!==id);delete state.operation;delete state.proposal;delete state.draft;delete state.options;delete state.appointment;clearJournal=true;return save('Cancelamento confirmado na agenda.');}
+   if(state.operation.draft.kind==='cancel'&&!actual){await this.calendar.changed?.('cancel',state.operation.target,state.operation.draft.base);const id=state.operation.target.id;state.appointments=(state.appointments??[]).filter(a=>a.id!==id);delete state.operation;delete state.proposal;delete state.draft;delete state.options;delete state.appointment;clearJournal=true;return save('Cancelamento confirmado na agenda.');}
    if(actual&&actual.operation===state.operation.id)return complete(state.operation,actual);
    return save('Existe uma alteração com resultado incerto. Não vou repetir nem criar outro evento. Solicite atendimento humano para conferir a agenda.');
   }
@@ -116,7 +118,7 @@ export class BookingEngine {
   if(/^(sim|confirmo|confirmar|pode confirmar)$/.test(text)){
    const p=state.proposal;
    if(!p)return save('Não há uma proposta pendente. Informe o que deseja agendar ou alterar.');
-   if(p.expires<this.now()){delete state.proposal;return save('A proposta expirou. Informe novamente a data e o horário para consultar a agenda.');}
+   if(p.expires<this.now()){delete state.proposal;await this.storage.put(key,state);if(!clinic)return save('A proposta expirou. Informe novamente a data e o horário para consultar a agenda.');const fresh=await this.handle({...input,request_id:randomUUID()},memory,p.draft.kind==='cancel'?{action:'cancel'}:{action:'update'});if(!fresh)return null;const result={...fresh,reply:'A proposta anterior expirou. Consultei a agenda novamente mantendo seus dados. '+fresh.reply};await this.storage.put(replayKey,{message:input.message,result});return result;}
    await this.calendar.ready();
    if(p.draft.kind!=='create'){
     const current=await get(p.target);
@@ -127,6 +129,7 @@ export class BookingEngine {
     state.operation=p;await this.storage.put(key,state);await this.storage.put('booking-operation:'+owner,p);
     try{await this.calendar.remove(p.target.id,p.draft.base!.etag,p.target.professional);}
     catch(e){if(e instanceof AppError&&['booking_conflict','calendar_permission_denied'].includes(e.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.delete('booking-operation:'+owner);await this.storage.put(key,state);}throw e;}
+    await this.calendar.changed?.('cancel',p.target,p.draft.base);
     state.appointments=(state.appointments??[]).filter(a=>a.id!==p.target.id);delete state.appointment;delete state.operation;delete state.proposal;delete state.draft;delete state.options;clearJournal=true;
     return save('Consulta cancelada: '+describe(p.target)+'.');
    }

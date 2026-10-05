@@ -1,4 +1,13 @@
-# Status — v0.11.2 — 04/10/2026
+# Status — v0.12.0 — 05/10/2026 UTC
+
+## Operação e acompanhamento — v0.12.0
+
+- Painel `/painel`: visão geral, conversas, histórico/falhas, assumir/responder/devolver, agenda, presença, lembretes, integrações/push e configuração administrativa validada. Usa código administrativo existente, sem contas pessoais nesta fase.
+- Consultas registradas em DO e espelhadas no Supabase com outbox; importação das sessões anteriores sem criar Google events nem reenviar push. Migrations operations_panel e operations_context_guard aplicadas; testes de FK/RLS/controle/idempotência com roles reais e rollback passaram; advisor de segurança sem alertas após migration principal.
+- Lembrete 24h simulado na conversa web, sem LLM; confirmação de presença separada, substituição após remarcação, supressão após cancelamento/edição externa e proteção contra reenvio incerto. Pausa humana e run pendente impedem entrega. Novo agendamento com menos de 24h não recebe lembrete automático.
+- Push de criação, remarcação e cancelamento, deduplicado por operação e preservado antes de encerrar journal. Android físico ainda requer validação pelo usuário.
+- Correções de horário contextual e consentimento de cancelamento; histórico limitado por tamanho, retomada com até três respostas humanas, encaminhamento após duas clarificações e renovação de proposta expirada sem recolher dados. FAQs ausentes não recebem resposta genérica sobre convênios para pergunta de ordem de chegada.
+- 136 testes, lint/typecheck, empacotamento Workers e smoke de agenda aprovados. Publicação em andamento. E2E no workerd com upstreams simulados percorreu criação, lembrete, presença, motivo, remarcação e cancelamento. Sem mensagens WhatsApp nem alterações de eventos Google reais nesses testes. Ainda não há sync incremental completo, filtros push por profissional, Supabase Auth individual ou ativação do novo fluxo no Evolution; não declarar M5 completo.
 
 ## Continuidade, datas e horários — v0.11.2
 
