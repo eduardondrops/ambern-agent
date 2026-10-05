@@ -93,3 +93,11 @@ test('cancelled queued reply is terminal and never resent after resume or webhoo
  assert.equal(replay.status,200);assert.equal((await replay.json()).status,'cancelled');
  assert.equal(attempts,1);assert.equal(f.count(),0);
 });
+
+test('a failure notice cancelled by human intervention is terminal and is not labelled as an uncertain send',async()=>{
+ const f=fixture();f.provider.complete=async()=>{throw new AppError('provider_rate_limited',503)};
+ const response=await processInbound(input(),f.storage,f.repo,f.provider,async()=>{throw new AppError('delivery_cancelled',409)});
+ assert.equal(response.status,200);assert.equal((await response.json()).status,'cancelled');
+ const replay=await processInbound(input(),f.storage,f.repo,f.provider,f.send);
+ assert.equal(replay.status,200);assert.equal((await replay.json()).status,'cancelled');assert.equal(f.count(),0);
+});

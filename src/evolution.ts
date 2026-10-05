@@ -107,7 +107,11 @@ export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:
         const message_id=await send(input.number,calendarError?'Não foi possível confirmar a operação de agenda. Envie “minha consulta” para conferir o resultado antes de tentar outra alteração. Se persistir, solicite atendimento humano.':'Não consegui processar esta mensagem agora. Os dados que você informou nela ainda não foram atualizados. Tente enviá-la novamente em alguns instantes.');
         await storage.put(key,{status:'notified',run_id,message_id,error});
         return json({status:'notified',run_id});
-      }catch{
+      }catch(notificationError){
+        if(notificationError instanceof AppError&&notificationError.code==='delivery_cancelled'){
+          await storage.put(key,{status:'cancelled',run_id,error:'delivery_cancelled'});
+          return json({status:'cancelled',run_id});
+        }
         await storage.put(key,{status:'uncertain',run_id,error});
         return json({error:'notification_unconfirmed',status:'uncertain',run_id},503);
       }
