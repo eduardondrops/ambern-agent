@@ -111,3 +111,10 @@ test('notification handoff retries without clearing a live OAuth flow',async()=>
  const outbox=await storage.get<{next:number;notices:unknown[]}>('push-outbox');assert.equal(outbox!.notices.length,1);assert.ok(outbox!.next>Date.now());
  fail=false;await storage.put('push-outbox',{...outbox,next:Date.now()-1});await connection.alarm();assert.equal(await storage.get('push-outbox'),undefined);assert.ok(await storage.get('pending'));
 });
+
+test('internal LLM status includes safe last-error metadata without needing Calendar OAuth',async()=>{
+ const f=fixture();await f.storage.put('last-llm-model',{model:'actual/free',at:'2026-10-06T15:45:00Z'});
+ await f.storage.put('last-llm-error',{code:'provider_request_invalid',http_status:422,parameter:'response_format',response_format:'json_schema'});
+ const response=await f.connection.fetch(new Request('https://internal/llm-status'));assert.equal(response.status,200);
+ const body=await response.json();assert.equal(body.model,'actual/free');assert.equal(body.last_error.parameter,'response_format');assert.equal(f.calls.length,0);
+});

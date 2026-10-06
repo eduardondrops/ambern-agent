@@ -1,3 +1,13 @@
+# Status — v0.18.2 — 06/10/2026 UTC
+
+## Convênio e compatibilidade da chamada de IA
+
+- Investigação read-only confirmou provider_request_invalid às 15:45 UTC após a declaração “Tenho convênio IPe” fornecida pelo operador. Esse código cobre HTTP 400/422; a versão anterior não guardava o parâmetro, portanto não comprova retrospectivamente que JSON Schema causou aquela recusa.
+- Corrigida a coleta local: uma declaração explícita com convênio/plano é dado administrativo mesmo sem lista de aceitação. Alias conhecido é canonicalizado; aceitação e alternativas permanecem nas regras da clínica. Não interpretar “tenho alergia”/“tenho dor” como convênio. Frases compostas/ambíguas continuam na interpretação contextual.
+- Gateway negocia uma única vez json_schema → json_object exclusivamente em OpenRouter e em 400/422 com recusa explícita do formato/esquema. Mantidos deadline total, modelos configurados, credencial, limites, evidências/validação no servidor, consentimento e execução das ferramentas. Crédito, segurança, tokens e parâmetro alheio não habilitam essa negociação.
+- Última recusa armazena apenas categoria, data, HTTP, parâmetro de uma enumeração, formato e nome de esquema controlado. Sem resposta upstream, conteúdo de paciente ou chave; exibida no diagnóstico administrativo e limpa após chamada bem-sucedida. Falha desse registro auxiliar não altera o resultado da IA.
+- Nenhuma alteração de saldo, chave, modelo ativo, dados da clínica, esquema ou consulta real. Validação e publicação em conferência. Ambiente local offline; chamadas reais após publicação ainda precisam ser verificadas.
+
 # Status — v0.18.1 — 06/10/2026 UTC
 
 ## Diagnóstico de recusas de IA

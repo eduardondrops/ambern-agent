@@ -34,3 +34,43 @@ export function providerErrorCode(status:number,metadata?:unknown):string {
 export function transientProviderError(error:unknown):boolean {
  return error instanceof AppError&&['provider_unavailable','provider_timeout','provider_unreachable'].includes(error.code);
 }
+
+export type ProviderDiagnostic={
+ http_status:number;
+ parameter:'response_format'|'reasoning'|'max_tokens'|'temperature'|'model'|'messages'|'unknown';
+ response_format:'json_schema'|'json_object'|'text';
+ schema_name:'secretary_plan'|'secretary_reply'|'response'|'reply'|'other';
+ compatibility_attempted:boolean;
+};
+export class ProviderError extends AppError {
+ constructor(code:string,public readonly diagnostic:ProviderDiagnostic){super(code,503);}
+}
+type Parameter=ProviderDiagnostic['parameter'];
+function refusalDetails(error:unknown):{field:string;text:string} {
+ if(!error||typeof error!=='object'||Array.isArray(error))return {field:'',text:''};
+ const e=error as Record<string,unknown>,metadata=e.metadata&&typeof e.metadata==='object'&&!Array.isArray(e.metadata)?e.metadata as Record<string,unknown>:{};
+ let inner:Record<string,unknown>={};
+ if(typeof metadata.raw==='string'&&metadata.raw.length<=16384){
+  try{const data=JSON.parse(metadata.raw),value=data?.error??data;if(value&&typeof value==='object'&&!Array.isArray(value))inner=value;}catch{/* Unstructured/raw bodies are never logged or used as instructions. */}
+ }else if(metadata.raw&&typeof metadata.raw==='object'&&!Array.isArray(metadata.raw)){
+  const raw=metadata.raw as Record<string,unknown>,value=raw.error??raw;if(value&&typeof value==='object'&&!Array.isArray(value))inner=value as Record<string,unknown>;
+ }
+ const field=[e.param,metadata.param,inner.param].find(v=>typeof v==='string') as string|undefined;
+ const text=[e.message,inner.message].filter((v):v is string=>typeof v==='string').map(v=>v.slice(0,2000)).join(' ').toLowerCase();
+ return {field:field??'',text};
+}
+export function rejectedParameter(error:unknown):Parameter {
+ const {field,text}=refusalDetails(error);
+ const allowed:Parameter[]=['response_format','reasoning','max_tokens','temperature','model','messages'];
+ const direct=allowed.find(k=>field===k||field.startsWith(k+'.'));if(direct)return direct;
+ if(/response_format|json[_ ]schema|structured outputs/.test(text))return 'response_format';
+ return allowed.filter(k=>k!=='model'&&k!=='messages').find(k=>new RegExp('\\b'+k+'\\b').test(text))??'unknown';
+}
+export function structuredOutputRefusal(status:number,error:unknown):boolean {
+ // Only a named format/schema refusal permits negotiation. Never retry a generic 400,
+ // a safety block, credit refusal, oversized input or an unrelated bad parameter.
+ if(![400,422].includes(status)||rejectedParameter(error)!=='response_format')return false;
+ const {text}=refusalDetails(error);
+ if(/context length|too many tokens|max_tokens|moderation|content policy|safety|guardrail/.test(text))return false;
+ return /unsupported|not support|doesn't support|invalid|not allowed|not available|cannot|failed to|unable to/.test(text);
+}

@@ -1,8 +1,10 @@
-# Ambern Agent — v0.18.1
+# Ambern Agent — v0.18.2
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Declarações explícitas de convênio são coletadas mesmo com regras de aceitação em preparação. No OpenRouter, uma recusa identificada do JSON Schema admite uma única negociação para objeto JSON, com as mesmas credenciais/modelos e validação do servidor. Integrações apresenta metadados seguros da última recusa, sem corpo upstream nem conteúdo da conversa.
 
 Erros de IA distinguem saldo/limite financeiro, credencial, parâmetros, modelo e indisponibilidade. O diagnóstico em Integrações alerta saldo negativo e explica que o limite da chave não constitui saldo. Chamadas de interpretação só repetem falhas temporárias; operações de agenda não são repetidas por esse mecanismo.
 

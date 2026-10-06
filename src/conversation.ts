@@ -35,12 +35,16 @@ function localPlan(message:string,c:TurnContext,now:number):TurnPlan|null {
  if(c.clinic.reception?.handoff_triggers.some(t=>text.includes(normalize(t))))return {intent:'handoff'};
  if(/^(particular|sem convenio|nao tenho(?: convenio)?)$/.test(text))return {intent:'answer',insurance:false};
  if(c.payment_pending&&!c.booking?.proposal&&c.clinic.payment?.insurance_mode==='none'&&affirmative(message))return {intent:'answer',insurance:false};
- if(c.clinic.payment?.insurance_mode!=='unconfigured'&&c.clinic.payment){
+ {
+  // Explicit insurance declarations are intake data even before acceptance rules are configured.
   if(/\b(?:convenio|plano|unimed|ipe)\b/.test(text)&&/\?|aceit|atend|cobr/.test(text))return {intent:'info',topic:'policy'};
-  const named=message.trim().match(/^(?:(?:tenho|possuo|uso)\s+(?:(?:o|um)\s+)?(?:(?:conv[eê]nio|plano)\s+)?|(?:meu\s+)?(?:conv[eê]nio|plano)\s+(?:[eé]|eh)\s+)([\p{L}][\p{L}\d .&'-]{1,99})[.!]?$/iu)?.[1];
+  const declaration=message.trim().match(/^(?:(?:tenho|possuo|uso)\s+(?:(?:o|um)\s+)?(?:conv[eê]nio|plano(?: de sa[uú]de)?)\s+(?:(?:da|do)\s+)?|(?:meu\s+)?(?:conv[eê]nio|plano)\s+(?:[eé]|eh|:)\s+)([\p{L}][\p{L}\d .&'-]{1,99})[.!]?$/iu)?.[1];
+  const named=declaration&&!/\b(?:mas|porem|nao|talvez|quero|preciso|qual|aceita|aceitam|amanha|hoje|cancelar|remarcar|particular|agendar|consulta)\b/.test(normalize(declaration))?declaration:undefined;
+  const aliasDeclaration=message.trim().match(/^(?:tenho|possuo|uso)\s+(?:(?:o|um)\s+)?([\p{L}][\p{L}\d .&'-]{1,99})[.!]?$/iu)?.[1];
+  const declaredAlias=aliasDeclaration?acceptedInsurance(c.clinic,aliasDeclaration):undefined;
   const exact=acceptedInsurance(c.clinic,message);
-  const waiting=c.payment_pending&&/^[\p{L}][\p{L}\d .&'-]{1,99}$/u.test(message.trim())&&!/^(sim|nao|tenho convenio|com convenio|possuo convenio)$/.test(text)?message.trim():undefined;
-  const name=exact??named??waiting;
+  const waiting=c.payment_pending&&/^[\p{L}][\p{L}\d .&'-]{1,99}$/u.test(message.trim())&&!/^(?:sim|nao|tenho|possuo|uso|quero|preciso|com convenio)\b/.test(text)&&!spontaneousReport(message)&&!/\b(?:mas|porem|talvez|particular|cancelar|remarcar)\b/.test(text)?message.trim():undefined;
+  const name=exact??declaredAlias??named??waiting;
   if(name&&!/^(convenio|um convenio|plano)$/.test(normalize(name)))return {intent:'answer',insurance:true,insurance_name:acceptedInsurance(c.clinic,name)??name};
  }
  if(administrativeClinicalQuestion(message))return {intent:'info',topic:'children'};
