@@ -291,3 +291,10 @@ Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agen
 - [x] Painel com origem WhatsApp, retomada explícita e distinção de interrupções.
 - [x] Revalidar controle antes das mutações Google na rota WhatsApp.
 - [ ] Demonstrar intervenção/retomada em aparelho físico na Evolution instalada.
+
+
+## Incremento v0.18 — experiência visual
+
+- [x] Identidade compartilhada para central, operação e playground, com banners e fotos da clínica.
+- [x] Interações/foco/redução de movimento e responsividade verificados em navegador.
+- [ ] Validar a apresentação do MVP com a clínica piloto usando seus dados aprovados.

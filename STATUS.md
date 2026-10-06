@@ -1,3 +1,11 @@
+# Status — v0.18.0 — 06/10/2026 UTC
+
+## Identidade visual e experiência de operação
+
+- Central de clínicas, painel operacional e playground com tokens/ícones compartilhados, cards reformulados, banners fotográficos/abstratos próprios e composição responsiva. Fotos aprovadas da clínica carregadas sob sessão administrativa; sem foto, iniciais. Retorno ao clique, estados de processamento e foco de teclado, com respeito a redução de movimento.
+- Playground prioriza memória e controle humano; marcação, remarcação, cancelamento, RAG, contexto por clínica e regras de handoff preservados. Nenhuma migration, alteração de credencial/configuração ativa, mudança de OAuth ou ação em eventos/mensagens reais para testar.
+- Validação local: 211 testes, lint/typecheck, build e Wrangler dry-run aprovados. Workerd de central multi-clínica, playground/agenda e webhook/handoff aprovado com upstreams simulados. Navegador Chromium em 1440, 768 e 390 px: busca/modal/navegação, painel lateral, resizer, agenda paginada, chat/memória/pausa/retomada e retorno animado; capturas inspecionadas, sem erro JavaScript ou overflow nos percursos. Limites: APIs de navegador simuladas, sem entrega física WhatsApp/Android. Publicação e health ainda em conferência. Assets finais e prompts em docs/UI_DESIGN.md.
+
 # Status — v0.17.2 — 05/10/2026 UTC
 
 ## Intervenção humana durante a execução
@@ -291,3 +299,4 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Integração com Supabase real e Google simulado completou 7 mensagens, 3 mutações sobre 1 evento, memória final Retorno de cirurgia; run final e5d2d943-5f9c-4154-aa24-95f49b8a4a96. Nenhum evento Google real ou WhatsApp enviado.
 - Sem alterações no schema/RLS: histórico e memória nas RPCs existentes; consultas e journal no DO. Não há espelho de appointments no Postgres ou transação distribuída. Sem cancelamento, feriados/buffers ou múltiplos profissionais. Conflitos com gravações externas simultâneas não têm garantia atômica pela API Google.
 - Falta novo consentimento de edição e teste real pelo usuário; M4 continua parcial. Roteiro e limites em docs/BOOKING.md. Em 02/10/2026, health e playground públicos confirmaram v0.7.0 publicada (código 33eede2). Autorização de edição e teste com Google real permanecem pendentes.
+

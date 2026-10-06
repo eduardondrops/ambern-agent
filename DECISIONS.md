@@ -85,3 +85,8 @@ Mensagens próprias autenticadas da instância da clínica interrompem a convers
 A pausa deve prevalecer sobre geração em andamento. RPC whatsapp_handoff exclusivo do backend resolve/cria contato/conversa no mesmo lock de entrada, registra controle idempotente e permite pause com run pendente. Resume e notas ainda exigem ausência de pending. agent_begin captura versão/AI em metadado privado da execução; agent_finish compara sob lock antes de salvar resposta/memória. Conclusão de versão antiga vira conversation_interrupted, nunca reativa a conversa. Não criar uma mensagem de paciente para materializar um atendimento humano.
 
 Antes da chamada de mutação Google na rota WhatsApp, verificar a mesma versão/AI. Rejeição local anterior à chamada não é entrega incerta; limpa a proposta/journal. Ações já aceitas por WhatsApp/Google não são revertidas automaticamente. Registrar controles no painel como humanos, com origem WhatsApp e retomada explícita; não contar interrupção como falha da IA. Nenhuma alteração de regras, OAuth ou eventos reais é necessária para testar.
+
+
+## 06/10/2026 — Apresentação compartilhada, operação preservada
+
+Redesenhar as interfaces existentes com CSS/ícones compartilhados e duas imagens decorativas próprias, sem nova plataforma ou biblioteca de animação. Banners não representam instalações reais. Fotos aprovadas permanecem na configuração da organização; a central carrega apenas o raster validado através de rota administrativa read-only e resolução de clínica no registro confiável. Publicar imagens estáticas com Wrangler, sem embutir binários no bundle JavaScript. Preservar handlers e guardas de agenda/handoff; testar UI com fixtures e regressões de runtime antes da publicação.

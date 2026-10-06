@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {AppError} from './core.ts';
 import {playgroundSession} from './playground.ts';
 import {SupabaseRepository} from './repository.ts';
-import {clinicConfig} from './clinic-config.ts';
+import {clinicConfig,validPhoto} from './clinic-config.ts';
 import {setupIssues} from './onboarding.ts';
 import {directory,selectionCookie,selectedAgency,agencyEnvironment,validAgencyID} from './agency-runtime.ts';
 import type {Env} from './worker.ts';
@@ -54,6 +54,13 @@ export class AgencyDirectory {
 export async function agenciesRoute(req:Request,env:Env){try{
  const url=new URL(req.url),action=url.pathname.slice('/api/agencies/'.length);if(!env.AGENT_TEST_TOKEN||!playgroundSession(req,env.AGENT_TEST_TOKEN))return json({error:'unauthorized'},401);
  if(req.method!=='GET'&&req.headers.get('origin')!==url.origin)return json({error:'origin_not_allowed'},403);
+ if(action==='photo'&&req.method==='GET'){
+  const id=url.searchParams.get('id');if(!validAgencyID(id))throw new AppError('invalid_input',400);
+  const runtime=await agencyEnvironment(id!,env),ns=(runtime as any).GOOGLE_CALENDAR_CONNECTIONS as CalendarNamespace;
+  const c=await (await ns.get(ns.idFromName('google-calendar:'+runtime.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/configuration'))).json() as any;
+  const photo=c.clinic?.photo;if(!validPhoto(photo))return new Response(null,{status:204,headers:{'Cache-Control':'private, no-store'}});
+  const [format,content]=photo.split(',');return new Response(new Uint8Array(Buffer.from(content,'base64')),{headers:{'Content-Type':format.slice(5,-7),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
+ }
  if(action==='list'&&req.method==='GET'){const r=await directory(env).fetch(new Request('https://directory.internal/list'));const data=await r.json() as any;const primary=data.agencies?.find((a:any)=>a.id==='primary');if(primary?.name==='Clínica atual'){try{const runtime=await agencyEnvironment('primary',env),ns=(runtime as any).GOOGLE_CALENDAR_CONNECTIONS as CalendarNamespace;const c=await (await ns.get(ns.idFromName('google-calendar:'+runtime.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/configuration'))).json() as any;if(c.clinic?.name)primary.name=c.clinic.name;}catch{}}return json({...data,selected:selectedAgency(req,env.AGENT_TEST_TOKEN)});}
  if(req.method!=='POST'||!['create','settings','select','activate'].includes(action))throw new AppError('not_found',404);
  if(!req.headers.get('content-type')?.includes('application/json'))throw new AppError('unsupported_media_type',415);const text=await req.text();if(text.length>4096)throw new AppError('payload_too_large',413);let b:any;try{b=JSON.parse(text);}catch{throw new AppError('invalid_json',400);}

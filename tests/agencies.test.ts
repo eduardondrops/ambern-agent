@@ -72,3 +72,15 @@ test('stale clinic tabs cannot read or mutate another tenant; draft test endpoin
 test('macro UI has a valid standalone script, strict CSP and no embedded credentials',async()=>{
  const html=agencyAsset('/agencias')!,script=await agencyAsset('/agencias.js')!.text();new Script(script);assert.match(html.headers.get('Content-Security-Policy')!,/frame-ancestors 'none'/);assert.doesNotMatch(script,/localStorage|sessionStorage|sk-or-v1/);assert.equal(agencyAsset('/agencias/private'),null);
 });
+test('central clinic photos require an administrative session and resolve only registered clinic configuration',async()=>{
+ const f=fixture(),a=await f.create(),b=await f.create('Clinic B');
+ const auth=await cookie(),send=(id:string,c=auth)=>agenciesRoute(new Request(origin+'/api/agencies/photo?id='+id,{headers:{Cookie:c}}),f.env);
+ assert.equal((await send(a.id,'')).status,401);assert.equal((await send('forged')).status,400);assert.equal((await send(randomUUID())).status,404);
+ const runtime=await agencyEnvironment(a.id,f.env),ns=(runtime as any).GOOGLE_CALENDAR_CONNECTIONS,name='google-calendar:'+runtime.ORGANIZATION_ID;
+ await ns.get(ns.idFromName(name)).fetch(new Request('https://calendar.internal/configuration'));
+ const photo='data:image/png;base64,'+Buffer.from('89504e470d0a1a0a','hex').toString('base64');
+ const store=f.google.get(name)!.storage,config=clinicConfig(runtime.PLAYGROUND_CLINIC_CONFIG,runtime.GOOGLE_CALENDAR_ID!,true);await store.put('clinic-config',JSON.stringify({...config,photo}));
+ const response=await send(a.id);assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'image/png');assert.equal(response.headers.get('Cache-Control'),'private, no-store');assert.equal(Buffer.from(await response.arrayBuffer()).toString('hex'),'89504e470d0a1a0a');
+ assert.equal((await send(b.id)).status,204);assert.equal((await send('primary')).status,204);
+ await store.put('clinic-config',JSON.stringify({...config,photo:'data:image/svg+xml;base64,PHN2Zz4='}));assert.equal((await send(a.id)).status,204);
+});
