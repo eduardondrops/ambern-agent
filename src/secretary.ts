@@ -9,10 +9,24 @@ import {normalize,type ClinicConfig} from './clinic-config.ts';
 export type Patient={id:string;name:string;phone:string;insurance:boolean};
 export interface PatientRepository {patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>}
 export function normalizePhone(text:string):string|null {
- const stripped=text.replace(/^(?:meu telefone (?:é|e)|telefone|celular|meu número (?:é|e))\s*:?\s*/i,'').trim();
+ const stripped=normalize(text).replace(/^(?:(?:meu|minha|o|a)\s+)?(?:telefone|tel|celular|numero|whatsapp|whats|zap)\s*(?:e|eh)?\s*[:=]?\s*/,'')
+  .replace(/^ddd\s*[:=]?\s*([1-9]\d)\s*[,;-]?\s*(?:(?:numero|telefone|celular)\s*(?:e|eh)?\s*[:=]?\s*)?/,'$1 ').trim();
  if(!/^\+?[\d ()-]+$/.test(stripped))return null;
  let digits=stripped.replace(/\D/g,'');if(digits.length===10||digits.length===11)digits='55'+digits;
  return /^55[1-9][0-9]{9,10}$/.test(digits)?digits:null;
+}
+// A normalized model value must match one unambiguous phone in this turn.
+// Labels permit collection even if the model omits a field; unrelated identifiers do not.
+export function phoneEvidence(message:string):{phone:string;explicit:boolean}|null {
+ const bare=normalizePhone(message);if(bare)return {phone:bare,explicit:true};
+ const text=normalize(message),pattern=/(?<![\p{L}\d])(?:\+?55[ -]*)?(?:ddd\s*[:=]?\s*)?(?:\([1-9]\d\)|[1-9]\d)\s*[,;-]?\s*(?:(?:numero|telefone|celular)\s*(?:e|eh)?\s*[:=]?\s*)?\d{4,5}[ -]?\d{4}(?![\p{L}\d])/gu;
+ const matches=[...text.matchAll(pattern)];
+ if(matches.length!==1)return null;
+ const m=matches[0]!,phone=normalizePhone(m[0]);if(!phone)return null;
+ const before=text.slice(0,m.index).split(/[;!?]/).at(-1)!.slice(-100);
+ if(/\b(?:nao|nem|antigo|errado|exemplo|cpf|cnpj|documento|rg)\b/.test(before))return null;
+ const explicit=/^ddd\b/.test(m[0])||/\b(?:telefone|tel|celular|numero|whatsapp|whats|zap)\s*(?:e|eh)?\s*[:=]?\s*$/.test(before);
+ return {phone,explicit};
 }
 type State={patient?:Patient;candidate?:Patient;phone?:string;name?:string;insurance?:boolean;pending?:string;version?:number;needsReset?:boolean;lastReply?:string};
 export class Secretary {

@@ -119,5 +119,20 @@ try{
  for(let i=0;i<30&&pushes===0;i++)await new Promise(r=>setTimeout(r,200));
  assert.ok(pushes>=1,'confirmed booking must reach push provider through both durable outboxes');
  if(process.env.OPERATIONS==='1'){const final=await(await send('/api/panel/overview','GET',undefined,cookie)).json();assert.equal(final.appointments[0].status,'cancelled');assert.equal(final.appointments[0].reminder_status,'cancelled');assert.equal(reminderMessages.length,1);}
+ if(natural&&!multi&&process.env.ONBOARDING!=='1'){
+  const conversation=randomUUID(),before=eventWrites;
+  const afternoonChat=async message=>{const response=await send('/api/playground/messages','POST',{conversation_id:conversation,request_id:randomUUID(),message},cookie);assert.equal(response.status,200,await response.clone().text());const result=await response.json();assert.doesNotMatch(result.reply,/IA ficará pausad|encaminhar à equipe/);return result.reply;};
+  assert.match(await afternoonChat('Agendar consulta de retorno de cirurgia'),/telefone/);
+  assert.match(await afternoonChat('Cláudia Teste meu whatsapp é ddd 51 numero 99999-0002'),/convênio|particular/);
+  assert.match(await afternoonChat('particular'),/data e horário/);
+  const options=await afternoonChat(day);assert.match(options,/08:00/);assert.match(options,/12:00/);
+  for(const phrase of ['e a tarde?','nao tem horario a tarde?','e a tarde?']){
+   const offered=await afternoonChat(phrase);assert.match(offered,/à tarde/);assert.doesNotMatch(offered,/\b(?:08|09|10|11):\d\d/);
+  }
+  assert.match(await afternoonChat('14h30'),/Cláudia Teste.*14:30.*Posso confirmar/);assert.equal(eventWrites,before);
+  assert.match(await afternoonChat('sim confirma'),/confirmada/);assert.equal(eventWrites,before+1);
+  const created=[...events.values()].find(e=>e.start.dateTime===day+'T14:30:00-03:00');assert.ok(created);assert.match(created.summary,/Cláudia Teste.*Retorno de cirurgia|Retorno de cirurgia.*Cláudia Teste/);assert.ok(patients.has('5551999990002'));
+  console.log('Secretary workerd: narrated DDD/name intake, same-day afternoon filtering, repeated availability without handoff and explicit booking consent passed (mock upstreams).');
+ }
  console.log('Secretary workerd: authenticated patient intake/reuse, Google OAuth, booking, reason change, reschedule, conditional DELETE 204, duplicate confirmation and no Evolution dependency passed (mock upstreams).');
 }finally{await mf.dispose();}
