@@ -27,7 +27,7 @@ function fixture(clock=now){
  const secretary=new ConversationalSecretary(storage,{async patient(phone,name,insurance){if(!patients.has(phone)&&name)patients.set(phone,{id:randomUUID(),phone,name,insurance:insurance!});return patients.get(phone)??null;}},clinic,'tenant',provider,make,clock);
  const send=(message:string,plan?:unknown,contact='session',request_id=randomUUID())=>{if(plan){const p=plan as Record<string,unknown>;for(const k of ['service','insurance','professional','period'])if(p[k]!==undefined)p[k+'_text']=message;plans.set(message,p);}return secretary.handle({message,contact,request_id},{},version);};
  const register=()=>send('Sou a Lia, 11999990001, particular. Quero geral na segunda às 15h.',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda',time:'15h'});
- return {send,register,events,patients,prompts,provider,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
+ return {send,register,events,patients,prompts,provider,clinic,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
 }
 test('natural multi-field intake creates a proposal in one turn, history keeps original wording, mutations need explicit consent',async()=>{
  const f=fixture();assert.match((await f.register()).reply,/Posso confirmar/);assert.equal(f.patients.size,1);assert.equal(f.writes(),0);
@@ -264,4 +264,83 @@ test('insurance extraction works before acceptance rules exist and avoids treati
  for(const phrase of ['Tenho alergia','Tenho dor','Tenho convênio mas quero particular','Não tenho convênio Ipê']){
   const p=await planTurn(phrase,context,semantic,now());assert.equal(p.insurance,undefined);assert.equal(p.insurance_name,undefined);
  }
+});
+
+test('labelled DDD, number and name are collected together on the first intake reply',async()=>{
+ const f=fixture(()=>Date.parse('2026-10-06T18:37:00-03:00'));
+ await f.send('Boa noite quero marcar uma consultar.',{intent:'book'});
+ const reply=await f.send('Cláudia Teste meu whatsapp é ddd 51 numero 99999-0001');
+ assert.match(reply.reply,/convênio|particular/);assert.doesNotMatch(reply.reply,/telefone|Como você se chama/);
+ await f.send('particular');assert.equal(f.patients.size,1);
+ const patient=[...f.patients.values()][0]!;assert.equal(patient.phone,'5551999990001');assert.equal(patient.name,'Cláudia Teste');assert.equal(f.writes(),0);
+});
+test('phone normalization from a model requires one current unambiguous telephone, never a historical or invented number',async()=>{
+ const c:TurnContext={history:[],intake:{},request:{},clinic:clinicConfig(undefined,'calendar')};
+ const model=(phone:string):Provider=>({async complete(){return {text:JSON.stringify({intent:'answer',phone}),model:'mock',usage:{}};}});
+ assert.equal((await planTurn('me chamo Cláudia e meu telefone é ddd 51 numero 99999-0001',c,model('51999990001'),now())).phone,'5551999990001');
+ assert.equal((await planTurn('Sou a Lia, (51) 99999-0001, particular',c,model('5551999990001'),now())).phone,'5551999990001');
+ for(const message of ['preciso pensar melhor','meu CPF é 51999990001','não use o telefone 51999990001','meu telefone é 51999990001 ou 51999990002']){
+  assert.equal((await planTurn(message,c,model('51999990001'),now())).phone,undefined,message);
+ }
+ assert.equal((await planTurn('Lia, 51999990001, particular',c,model('51999990002'),now())).phone,undefined);
+});
+test('reported intake then afternoon questions keep October 9 and lead to a single explicitly confirmed appointment',async()=>{
+ const f=fixture(()=>Date.parse('2026-10-06T18:37:00-03:00'));
+ await f.send('Boa noite quero marcar uma consultar.',{intent:'book'});
+ await f.send('Cláudia Teste meu whatsapp é ddd 51 numero 99999-0001');
+ await f.send('convernio',{intent:'answer',insurance:true});
+ await f.send('retorno',{intent:'answer',service:'Retorno de cirurgia'});
+ const all=await f.send('09.10');assert.match(all.reply,/09\/10/);assert.match(all.reply,/08:00/);assert.match(all.reply,/12:00/);
+ let calls=0;f.provider.complete=async()=>{calls++;throw new AppError('provider_request_invalid',503);};
+ for(const question of ['e a tarde?','nao tem horario a tarde?','e a tarde?']){
+  const r=await f.send(question);assert.equal(r.state,undefined);assert.match(r.reply,/à tarde.*09\/10/);assert.match(r.reply,/12:00/);assert.doesNotMatch(r.reply,/\b(?:08|09|10|11):\d\d/);
+ }
+ assert.equal(calls,0);assert.equal(f.writes(),0);
+ const proposal=await f.send('14h30');assert.match(proposal.reply,/Cláudia Teste.*Retorno de cirurgia.*09\/10\/2026.*14:30.*Posso confirmar/);
+ assert.equal(f.writes(),0);await f.send('sim confirma');
+ const appointment=[...f.events.values()][0]!;assert.equal(f.writes(),1);assert.equal(appointment.start,'2026-10-09T14:30:00-03:00');assert.equal(appointment.name,'Cláudia Teste');assert.equal(appointment.service,'Retorno de cirurgia');
+});
+test('afternoon preference filters occupied slots before the six-option cap and keeps the selected professional',async()=>{
+ const f=fixture();await f.send('Lia, 11999990001, particular, geral segunda',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda'});
+ f.events.set('busy',{id:'busy',name:'Outro teste',service:'Clínica geral',professional:'principal',start:'2026-10-05T12:00:00-03:00',end:'2026-10-05T15:00:00-03:00',etag:'other',operation:'other'});
+ const result=await f.send('tem horário à tarde?');assert.match(result.reply,/15:00, 15:30, 16:00, 16:30, 17:00, 17:30/);assert.doesNotMatch(result.reply,/\b(?:08|09|10|11|12|13|14):\d\d/);
+ await f.send('o segundo horário',{intent:'answer',slot:2});await f.send('confirmo');
+ const added=[...f.events.values()].find(e=>e.id!=='busy')!;assert.equal(added.start,'2026-10-05T15:30:00-03:00');assert.equal(added.professional,'principal');assert.equal(f.writes(),1);
+});
+test('a morning-only schedule answers afternoon unavailability without repeating mornings or pausing the conversation',async()=>{
+ const f=fixture();f.clinic.hours_by_day=[{day:1,open:480,close:720}];
+ await f.send('Lia, 11999990001, particular, geral segunda',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda'});
+ for(const question of ['e a tarde?','nao tem horario a tarde?','e a tarde?']){
+  const r=await f.send(question);assert.equal(r.state,undefined);assert.match(r.reply,/Não encontrei horários livres à tarde.*05\/10/);assert.doesNotMatch(r.reply,/\b\d\d:\d\d/);
+ }
+ assert.match((await f.send('de manhã então')).reply,/pela manhã.*08:00/);assert.equal(f.writes(),0);
+});
+test('a fully occupied afternoon can switch back to mornings without losing the day',async()=>{
+ const f=fixture();f.events.set('busy',{id:'busy',name:'Outro teste',service:'Clínica geral',start:'2026-10-05T12:00:00-03:00',end:'2026-10-05T18:00:00-03:00',etag:'other',operation:'other'});
+ await f.send('Lia, 11999990001, particular, geral segunda',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda'});
+ const r=await f.send('e a tarde?');assert.match(r.reply,/Não encontrei horários livres à tarde.*05\/10.*outro período/);assert.equal(r.state,undefined);
+ assert.match((await f.send('pela manhã')).reply,/pela manhã.*05\/10.*08:00/);assert.equal(f.writes(),0);
+});
+test('switching a prepared proposal to afternoon preserves its day and requires a new consent',async()=>{
+ const f=fixture();await f.register();assert.equal(f.writes(),0);
+ assert.match((await f.send('prefiro de manhã')).reply,/pela manhã.*05\/10.*08:00/);
+ assert.match((await f.send('e a tarde?')).reply,/à tarde.*05\/10.*12:00/);
+ await f.send('sim');assert.equal(f.writes(),0);
+ assert.match((await f.send('14h30')).reply,/05\/10\/2026.*14:30.*Posso confirmar/);
+ await f.send('sim');assert.equal(f.writes(),1);assert.equal([...f.events.values()][0]!.start,'2026-10-05T14:30:00-03:00');
+});
+test('an afternoon reschedule uses the new date and preserves the booked reason and patient',async()=>{
+ const f=fixture();await f.register();await f.send('sim');const original=[...f.events.values()][0]!;
+ assert.match((await f.send('muda pra terça',{intent:'move',date:'terça'})).reply,/06\/10/);
+ assert.match((await f.send('e a tarde?')).reply,/à tarde.*06\/10/);
+ await f.send('14h30');assert.equal(f.writes(),1);await f.send('sim confirma');
+ const moved=f.events.get(original.id)!;assert.equal(f.writes(),2);assert.equal(moved.start,'2026-10-06T14:30:00-03:00');assert.equal(moved.name,original.name);assert.equal(moved.service,original.service);assert.equal(f.events.size,1);
+});
+
+test('mixed date and afternoon phrases recover the period independently and never invert a negative preference',async()=>{
+ const context:TurnContext={history:[],intake:{},request:{},clinic:clinicConfig(undefined,'calendar')};
+ const provider:Provider={async complete(){return {text:JSON.stringify({intent:'book',period:'afternoon',period_text:'à tarde'}),model:'mock',usage:{}};}};
+ const yes=await planTurn('Queria marcar sexta à tarde',context,provider,now());assert.equal(yes.period,'afternoon');assert.equal(yes.day,'2026-10-09');
+ const no=await planTurn('não quero à tarde',context,provider,now());assert.equal(no.period,undefined);
+ assert.equal((await planTurn('não posso de manhã, prefiro à tarde',context,provider,now())).period,'afternoon');
 });

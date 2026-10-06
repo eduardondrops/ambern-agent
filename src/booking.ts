@@ -68,6 +68,7 @@ export class BookingEngine {
    if(command.professional!==undefined&&!this.options?.clinic.professionals.some(p=>p.id===command?.professional))throw new AppError('invalid_booking_command',400);
    if(command.day!==undefined&&(!/^\d{4}-\d{2}-\d{2}$/.test(command.day)||!Number.isFinite(Date.parse(command.day))||new Date(command.day+'T12:00:00Z').toISOString().slice(0,10)!==command.day))throw new AppError('invalid_booking_command',400);
    if(command.time!==undefined&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(command.time))throw new AppError('invalid_booking_command',400);
+   if(command.period!==undefined&&!['morning','afternoon'].includes(command.period))throw new AppError('invalid_booking_command',400);
   }
   const clinic=this.options?.clinic,services=clinic?.services??bookingServices;
   const chooseService=(text:string)=>services.find(s=>norm(s)===norm(text))??services.find(s=>s===service(text));
@@ -212,9 +213,9 @@ export class BookingEngine {
    if(command.patient_report&&d.kind==='create')d.patient_report=command.patient_report.slice(0,800);
    if(command.service&&d.kind==='create')d.service=command.service;
    if(command.professional&&d.kind==='create')d.professional=command.professional;
-   if(command.period&&d.kind!=='reason'){d.period=command.period;delete d.start;delete d.clock;}
+   if(command.period&&d.kind!=='reason'){d.day??=d.start?.slice(0,10);d.period=command.period;delete d.start;delete d.clock;}
    if(command.day&&d.kind!=='reason'){d.day=command.day;delete d.start;}
-   if(command.time&&d.kind!=='reason')d.clock=command.time;
+   if(command.time&&d.kind!=='reason'){d.clock=command.time;delete d.period;}
    if(d.kind!=='reason'&&d.clock&&(command.time||command.day)){const day=d.day??(d.start?dayText(new Date(d.start)):undefined);if(day)d.start=day+'T'+d.clock+':00-03:00';else return save('Às '+d.clock+', certo. Para qual dia?');}
   }
   if(clinic&&d.kind==='create'&&d.procedure){const procedure=clinic.procedures?.find(p=>p.id===d.procedure);if(!procedure)return save('Esse procedimento não está mais no catálogo. Solicite atendimento humano.');d.service=procedure.evaluation_service;const eligible=procedure.providers.filter(l=>procedureEligibility(clinic,procedure,l.professional_id,d.insurance,d.insurance_name)==='allowed');
@@ -235,9 +236,17 @@ export class BookingEngine {
     if(Date.parse(min)>this.now()+policies.horizon_days*86400000||Date.parse(max)<this.now())return save('Escolha uma data futura, até '+policies.horizon_days+' dias.');
     await this.storage.put(key,state);await this.calendar.ready();
     const busy=await this.calendar.occupied(new Date(Date.parse(min)-buffer).toISOString(),new Date(Date.parse(max)+buffer).toISOString(),d.kind==='move'?d.base?.id:undefined,d.professional),options:string[]=[];
-    for(let h=0;h<24;h++)for(const m of clinic?['00','15','30','45']:['00','30']){const start=requested.day+'T'+String(h).padStart(2,'0')+':'+m+':00-03:00',a=Date.parse(start);if(rules(start,minutes,d.professional)&&(!d.period||(d.period==='morning'?h<12:h>=12))&&!busy.some(b=>Date.parse(b.start)<a+minutes*minute+buffer&&Date.parse(b.end)>a-buffer))options.push(requested.day+' às '+String(h).padStart(2,'0')+':'+m);}
-    state.options=options.slice(0,6).map(o=>({day:requested.day,time:o.slice(-5)}));
-    return save(options.length?(clinic?'Encontrei estes horários para '+new Date(requested.day+'T12:00:00Z').toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',weekday:'long',day:'2-digit',month:'2-digit'})+': '+state.options.map(o=>o.time).join(', ')+'. Qual fica melhor para você?':'Horários disponíveis agora: '+options.slice(0,6).join('; ')+'. Qual desses horários fica melhor para você? Ainda não há reserva.'):'Não há horários disponíveis nessa data dentro do expediente. Escolha outro dia.');
+    for(let h=0;h<24;h++)for(const m of clinic?['00','15','30','45']:['00','30']){const start=requested.day+'T'+String(h).padStart(2,'0')+':'+m+':00-03:00',a=Date.parse(start);if(rules(start,minutes,d.professional)&&!busy.some(b=>Date.parse(b.start)<a+minutes*minute+buffer&&Date.parse(b.end)>a-buffer))options.push(requested.day+' às '+String(h).padStart(2,'0')+':'+m);}
+    d.day=requested.day;
+    const morning=options.filter(o=>Number(o.slice(-5,-3))<12),afternoon=options.filter(o=>Number(o.slice(-5,-3))>=12);
+    const matching=d.period==='morning'?morning:d.period==='afternoon'?afternoon:options;
+    // Without a preference, include both periods rather than hiding the afternoon behind a limit.
+    const shown=!d.period&&clinic&&morning.length&&afternoon.length?[...morning.slice(0,Math.max(3,6-Math.min(3,afternoon.length))),...afternoon.slice(0,Math.max(3,6-Math.min(3,morning.length)))]:matching.slice(0,6);
+    state.options=shown.map(o=>({day:requested.day,time:o.slice(-5)}));
+    const date=new Date(requested.day+'T12:00:00Z').toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',weekday:'long',day:'2-digit',month:'2-digit'});
+    const period=d.period==='afternoon'?'à tarde':d.period==='morning'?'pela manhã':'';
+    if(!matching.length&&d.period)return save('Não encontrei horários livres '+period+' para '+date+'. '+(options.length?'Posso consultar o outro período desse dia ou outra data?':'Quer que eu consulte outro dia?'));
+    return save(matching.length?(clinic?'Encontrei estes horários'+(period?' '+period:'')+' para '+date+': '+state.options.map(o=>o.time).join(', ')+'. Qual fica melhor para você?':'Horários disponíveis agora: '+shown.join('; ')+'. Qual desses horários fica melhor para você? Ainda não há reserva.'):'Não há horários disponíveis nessa data dentro do expediente. Escolha outro dia.');
    }
    return save(clinic?'Qual data e horário você prefere? Se quiser, me diga só o dia e eu consulto as opções.':'Informe data e horário: por exemplo, “2026-10-05 às 15h” ou “amanhã às 15h”. Para consultar opções, informe apenas a data.');
   }

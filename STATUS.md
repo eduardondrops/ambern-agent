@@ -1,3 +1,13 @@
+# Status — v0.18.3 — 06/10/2026 UTC
+
+## Telefone narrado e disponibilidade por período
+
+- O exemplo informado concluiu os runs sem erro de provedor e terminou com a conversa em handoff/AI desativada. A inspeção do código identificou normalização de telefone restrita à sequência numérica/prefixos curtos; um valor normalizado pelo modelo também podia ser descartado por exigir literalidade dos dígitos contíguos. Consultas sem período mostravam somente os seis primeiros slots, e respostas textualmente iguais eram contadas como falha.
+- DDD/número rotulados e nome+telefone em uma frase administrativa inequívoca são coletados localmente. Extração contextual aceita número normalizado somente se compatível com uma evidência única da mensagem atual; CPF, número negado/antigo e múltiplas alternativas não autorizam vinculação. O prefixo interno 55 continua padronizado. Não modificar dados de paciente já vinculado automaticamente.
+- Perguntas curtas de manhã/tarde são preferências do rascunho atual, sem depender do modelo. Mantêm data/profissional, inclusive ao abandonar uma proposta com horário; a confirmação anterior é invalidada. Intervalos livres são calculados com regras/ocupação antes da seleção de seis opções. Sem preferência, mostrar manhã e tarde quando ambas tiverem vagas; período sem vagas tem resposta específica e permite trocar período/data.
+- Handoff por baixa compreensão continua ativo após duas clarificações ou tentativas realmente não resolvidas. A igualdade do texto de uma resposta válida de disponibilidade não é uma falha. Pausa humana/automática existente não é removida pelo upgrade: usar Retomar IA no painel.
+- Regressões adicionadas para coleta combinada, evidência/ambiguidade, sequência de 09/10 com perguntas de tarde, expediente apenas de manhã, tarde ocupada, escolha por ordinal, troca de período após proposta, remarcação e consentimento. Adicionado percurso Workerd autenticado com OAuth/Supabase/Google simulados. Validação/publicação ainda em andamento; ambiente local offline, sem teste com modelo/agenda reais ou mutação em consultas reais.
+
 # Status — v0.18.2 — 06/10/2026 UTC
 
 ## Convênio e compatibilidade da chamada de IA

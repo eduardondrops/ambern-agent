@@ -1,8 +1,10 @@
-# Ambern Agent — v0.18.2
+# Ambern Agent — v0.18.3
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Telefones com DDD e número narrados são coletados na mesma mensagem do nome. Perguntas sobre manhã/tarde mantêm a data e filtram disponibilidade real antes do limite de seis opções; sem preferência, a lista inclui ambos os períodos quando houver vagas. Repetir uma consulta válida de horários não é motivo de handoff. Uma conversa já pausada continua exigindo Retomar IA no painel.
 
 Declarações explícitas de convênio são coletadas mesmo com regras de aceitação em preparação. No OpenRouter, uma recusa identificada do JSON Schema admite uma única negociação para objeto JSON, com as mesmas credenciais/modelos e validação do servidor. Integrações apresenta metadados seguros da última recusa, sem corpo upstream nem conteúdo da conversa.
 

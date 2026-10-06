@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {Secretary,normalizePhone,type Patient} from '../src/secretary.ts';
+import {Secretary,normalizePhone,phoneEvidence,type Patient} from '../src/secretary.ts';
 import {clinicConfig} from '../src/clinic-config.ts';
 import {BookingEngine,type Appointment,type BookingCalendar} from '../src/booking.ts';
 import type {Provider} from '../src/core.ts';
@@ -98,4 +98,13 @@ test('volunteered symptoms and administrative childcare questions reach secretar
  for(const message of ['Estou com dor de dente','Meu filho está com dor de dente, você atende pediatria?'])assert.equal((await respond({message,contact:'web-test',request_id:randomUUID()},repo,provider)).reply,'administrativo');
  assert.equal(calls,2);
  for(const message of ['Estou com dor, que remédio devo tomar?','Estou com dor e não consigo respirar'])assert.equal((await respond({message,contact:'web-test',request_id:randomUUID()},repo,provider)).state,'handoff');assert.equal(calls,2);
+});
+
+test('phone parser accepts narrated DDD and number labels while rejecting incomplete or compound input',()=>{
+ for(const text of ['ddd 51 numero 99999-0001','DDD: 51, número: 99999-0001','meu whatsapp é ddd 51 numero 99999-0001','meu telefone é (51) 99999-0001','+55 (51) 99999-0001']){
+  assert.equal(normalizePhone(text),'5551999990001',text);
+ }
+ for(const text of ['ddd 51 numero 99999','99999-0001','51 numero 99999-0001 e cancelar','2026-10-09','dia 09.10 às 15h30'])assert.equal(normalizePhone(text),null,text);
+ assert.deepEqual(phoneEvidence('meu whatsapp é ddd 51 numero 99999-0001 e vou pagar particular'),{phone:'5551999990001',explicit:true});
+ for(const text of ['CPF 51999990001','não é 51999990001','fone antigo 51999990001','telefone 51999990001 ou telefone 51999990002'])assert.equal(phoneEvidence(text),null,text);
 });
