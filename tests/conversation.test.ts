@@ -4,6 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {ConversationalSecretary,planTurn,speak,type TurnContext} from '../src/conversation.ts';
 import {BookingEngine,type Appointment,type BookingCalendar} from '../src/booking.ts';
 import {clinicConfig} from '../src/clinic-config.ts';
+import {ChatProvider} from '../src/provider.ts';
+import {freeRecoveryModels} from '../src/provider-routing.ts';
 import {AppError,type Message,type Provider} from '../src/core.ts';
 import type {Patient} from '../src/secretary.ts';
 const now=()=>Date.parse('2026-10-02T14:00:00-03:00');
@@ -343,4 +345,29 @@ test('mixed date and afternoon phrases recover the period independently and neve
  const yes=await planTurn('Queria marcar sexta à tarde',context,provider,now());assert.equal(yes.period,'afternoon');assert.equal(yes.day,'2026-10-09');
  const no=await planTurn('não quero à tarde',context,provider,now());assert.equal(no.period,undefined);
  assert.equal((await planTurn('não posso de manhã, prefiro à tarde',context,provider,now())).period,'afternoon');
+});
+
+test('recovering an interpretation preserves registered identity and a single proposal; consent writes exactly once',async()=>{
+ const f=fixture();await f.register();let plans=0;
+ const gateway=new ChatProvider({provider:'openrouter',key:'fixture-key',model:'primary:free',recoveryModels:freeRecoveryModels},async(_u,o)=>{
+  const body=JSON.parse(String(o?.body)),last=body.messages.at(-1);
+  if(body.response_format.json_schema?.name==='secretary_reply')return Response.json({choices:[{message:{content:JSON.stringify({reply:JSON.parse(last.content).base})}}]});
+  plans++;
+  if(plans===1)return Response.json({model:'primary',choices:[{finish_reason:'length',message:{content:'{'}}]});
+  assert.equal(body.model,freeRecoveryModels[0].model);
+  assert.ok(body.messages.some((m:Message)=>m.content.startsWith('Sou a Lia')));
+  return Response.json({model:'google/gemma-4-31b-it',choices:[{message:{content:JSON.stringify({intent:'info',topic:'professionals'})}}]});
+ });
+ f.provider.complete=gateway.complete.bind(gateway);
+ const r=await f.send('vocês têm mais de um médico?');assert.match(r.reply,/profissionais/i);assert.doesNotMatch(r.reply,/seu telefone|Como você se chama/);
+ assert.equal(plans,2);assert.equal(f.patients.size,1);assert.equal(f.writes(),0);
+ const request=randomUUID();await f.send('sim confirma',undefined,'session',request);await f.send('sim confirma',undefined,'session',request);
+ assert.equal(f.writes(),1);assert.equal(f.events.size,1);assert.equal([...f.events.values()][0]!.name,'Lia');assert.equal([...f.events.values()][0]!.start,'2026-10-05T15:00:00-03:00');
+});
+test('exhausted model recovery cannot multiply through planTurn or mutate the existing appointment',async()=>{
+ const f=fixture();await f.register();await f.send('confirmo');const event=structuredClone([...f.events.values()][0]);let calls=0;
+ const gateway=new ChatProvider({provider:'openrouter',key:'fixture-key',model:'primary:free',recoveryModels:freeRecoveryModels},async()=>{calls++;return Response.json({error:{message:'private upstream'}},{status:503});});
+ f.provider.complete=gateway.complete.bind(gateway);
+ await assert.rejects(f.send('terça às 16h, podemos mudar?'),/provider_unavailable/);
+ assert.equal(calls,3);assert.equal(f.writes(),1);assert.equal(f.deletes(),0);assert.deepEqual([...f.events.values()][0],event);assert.equal(f.patients.size,1);
 });
