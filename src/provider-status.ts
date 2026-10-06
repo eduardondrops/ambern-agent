@@ -1,8 +1,10 @@
+import {playgroundProviderConfig} from './provider-routing.ts';
 import type {Env} from './worker.ts';
 const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
 export async function providerStatus(env:Env,transport:typeof fetch=(i,o)=>globalThis.fetch(i,o)){
  const provider=env.LLM_PROVIDER||'openrouter',model=provider==='openai'?env.OPENAI_MODEL:env.PLAYGROUND_LLM_MODEL??env.OPENROUTER_MODEL;
- const base={provider,configured_model:model??null,fallback_model:provider==='openrouter'?env.OPENROUTER_MODEL??null:null,checked_at:new Date().toISOString()};
+ const routing=playgroundProviderConfig(env);
+ const base={recovery_models:(routing.recoveryModels??[]).map(p=>p.model),recovery_timeout_ms:routing.timeoutMs,provider,configured_model:model??null,fallback_model:provider==='openrouter'?env.OPENROUTER_MODEL??null:null,checked_at:new Date().toISOString()};
  if(provider!=='openrouter')return {...base,status:'not_supported',message:'Saldo OpenAI não é consultado por esta integração.'};
  if(!env.OPENROUTER_API_KEY)return {...base,status:'missing_key',message:'Cadastre a chave OpenRouter desta clínica.'};
  const get=async(path:string)=>{try{const r=await transport('https://openrouter.ai/api/v1/'+path,{headers:{Authorization:'Bearer '+env.OPENROUTER_API_KEY},redirect:'manual',signal:AbortSignal.timeout(10000)});if(!r.ok)return {status:r.status};const body=await r.json() as any;return {status:r.status,data:body?.data};}catch{return {status:0};}};

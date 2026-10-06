@@ -29,3 +29,10 @@ test('zero balance alone does not diagnose a negative balance or block free mode
  const r=await providerStatus({OPENROUTER_API_KEY:'private-key'},async input=>Response.json({data:String(input).endsWith('/key')?{limit:null,limit_remaining:null}:{total_credits:0,total_usage:0}}));
  assert.equal((r as any).credit_state,'not_confirmed');assert.doesNotMatch(r.message,/negativo/);
 });
+
+test('the status exposes the free recovery chain without sending an inference or sharing credentials',async()=>{
+ let calls=0;
+ const status=await providerStatus({LLM_PROVIDER:'openrouter',PLAYGROUND_LLM_MODEL:'primary:free',OPENROUTER_API_KEY:'private-key'},async input=>{calls++;assert.doesNotMatch(String(input),/completions/);return Response.json({data:{limit:null}});});
+ assert.deepEqual(status.recovery_models,['google/gemma-4-31b-it:free','google/gemma-4-26b-a4b-it:free']);assert.equal(status.recovery_timeout_ms,30000);assert.equal(calls,2);assert.doesNotMatch(JSON.stringify(status),/private-key/);
+ const paid=await providerStatus({LLM_PROVIDER:'openrouter',PLAYGROUND_LLM_MODEL:'paid/model'});assert.deepEqual(paid.recovery_models,[]);
+});

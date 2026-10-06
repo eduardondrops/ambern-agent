@@ -28,3 +28,23 @@ test('auxiliary telemetry failures cannot turn model success or refusal into ano
  const e=new AppError('provider_timeout',503),f=trackedProvider({async complete(){throw e;}},storage);
  await assert.rejects(f.complete([]),error=>error===e);
 });
+
+test('successful recovery is recorded without content and retained across ordinary successful wording calls',async()=>{
+ const {data,storage}=fixture();let calls=0;
+ const gateway=new ChatProvider({provider:'openrouter',model:'primary:free',key:'private-key',recoveryModels:[{model:'peer:free',format:'json_object'}]},async()=>++calls===1?Response.json({choices:[{finish_reason:'length',message:{content:'private incomplete'}}]}):Response.json({model:'peer',choices:[{message:{content:'{"reply":"private answer"}'}}]}));
+ const tracked=trackedProvider(gateway,storage);
+ await tracked.complete([{role:'user',content:'private prompt'}],{schema:{type:'object'},schemaName:'secretary_reply'});
+ const recovery=data.get('last-llm-recovery') as Record<string,unknown>;
+ assert.equal(recovery.model,'peer');assert.equal(recovery.attempts,2);assert.equal(recovery.fallback_used,true);assert.equal(recovery.previous_error,'provider_truncated_response');
+ await tracked.complete([],{schema:{type:'object'}});
+ assert.deepEqual(data.get('last-llm-recovery'),recovery);assert.equal(data.has('last-llm-error'),false);
+ assert.doesNotMatch(JSON.stringify([...data]),/private-key|private incomplete|private answer|private prompt/);
+});
+test('exhausted recovery stores only safe attempts and failure categories',async()=>{
+ const {data,storage}=fixture();
+ const gateway=new ChatProvider({provider:'openrouter',model:'primary:free',key:'private-key',recoveryModels:[{model:'peer:free'}]},async()=>Response.json({error:{message:'private-key private patient'}},{status:503}));
+ await assert.rejects(trackedProvider(gateway,storage).complete([]),/provider_unavailable/);
+ const error=data.get('last-llm-error') as Record<string,unknown>;
+ assert.equal(error.attempts,2);assert.equal(error.fallback_attempted,true);assert.equal(error.retry_managed,true);
+ assert.doesNotMatch(JSON.stringify([...data]),/private-key|private patient/);
+});

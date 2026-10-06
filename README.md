@@ -1,12 +1,14 @@
-# Ambern Agent — v0.18.3
+# Ambern Agent — v0.18.4
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
 
+Recuperação de inferência no playground: respostas truncadas/vazias/JSON inválido, indisponibilidade, timeout ou endpoint ausente admitem alternativas gratuitas verificadas (Gemma 4 31B e 26B A4B) para um modelo principal gratuito. Até quatro chamadas HTTP contando uma negociação de compatibilidade, duas alternativas concretas e 30 segundos totais por completion. Cada alternativa tem até 12 segundos e recebe o mesmo contexto, com as credenciais da própria clínica. Uma cadeia já executada não é repetida pelo retry externo. Integrações exibe modelos de recuperação e a última recuperação. Não resolver saldo/quota/chave/política trocando modelos; manter validação, consentimento e idempotência das ferramentas.
+
 Telefones com DDD e número narrados são coletados na mesma mensagem do nome. Perguntas sobre manhã/tarde mantêm a data e filtram disponibilidade real antes do limite de seis opções; sem preferência, a lista inclui ambos os períodos quando houver vagas. Repetir uma consulta válida de horários não é motivo de handoff. Uma conversa já pausada continua exigindo Retomar IA no painel.
 
-Declarações explícitas de convênio são coletadas mesmo com regras de aceitação em preparação. No OpenRouter, uma recusa identificada do JSON Schema admite uma única negociação para objeto JSON, com as mesmas credenciais/modelos e validação do servidor. Integrações apresenta metadados seguros da última recusa, sem corpo upstream nem conteúdo da conversa.
+Declarações explícitas de convênio são coletadas mesmo com regras de aceitação em preparação. No OpenRouter, uma recusa identificada do JSON Schema admite uma única negociação para objeto JSON, com as mesmas credenciais e validação do servidor, compartilhando o orçamento com a recuperação entre modelos. Uma recusa explícita de reasoning/temperature também admite um ajuste único apenas desse parâmetro opcional. Integrações apresenta metadados seguros da última recusa, sem corpo upstream nem conteúdo da conversa.
 
 Erros de IA distinguem saldo/limite financeiro, credencial, parâmetros, modelo e indisponibilidade. O diagnóstico em Integrações alerta saldo negativo e explica que o limite da chave não constitui saldo. Chamadas de interpretação só repetem falhas temporárias; operações de agenda não são repetidas por esse mecanismo.
 
@@ -73,7 +75,7 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 - Handoff pausa a conversa no banco; não notifica atendente externamente nem oferece painel ainda.
 - A API administrativa retorna HTTP 409 em conflito. O canal WhatsApp serializa mensagens por conversa com Durable Objects; ainda não há recuperação automática de execuções interrompidas.
 - Rate limit é local ao processo e compartilhado por token: 30 chamadas/minuto.
-- No playground, retry único de interpretação para falha transitória; sem repetir limites de uso ou mutações. Provider OpenAI implementado, mas não testado com conta real.
+- No playground, recuperação limitada no gateway para modelos gratuitos; provedores sem cadeia gerenciada mantêm retry único de interpretação para falha transitória. Sem repetir limites de uso ou mutações. Provider OpenAI implementado, mas não testado com conta real.
 - Health indica processo vivo, não disponibilidade das integrações.
 
 Consulte `STATUS.md`, `PIPELINE.md`, `ROADMAP.md` e `DECISIONS.md`.

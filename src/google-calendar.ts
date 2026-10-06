@@ -10,6 +10,7 @@ import {clinicConfig} from './clinic-config.ts';
 import {ClinicSetup} from './onboarding.ts';
 import {durableAgencyEnvironment} from './agency-runtime.ts';
 import {ChatProvider} from './provider.ts';
+import {playgroundProviderConfig} from './provider-routing.ts';
 import {trackedProvider} from './provider-observability.ts';
 import {ConversationalSecretary} from './conversation.ts';
 import {SupabaseRepository} from './repository.ts';
@@ -227,7 +228,7 @@ export class GoogleCalendarConnection {
   try{
    this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv,req);
    this.activeClinic=await this.clinic();
-   if(action==='/llm-status')return json({...await this.ctx.storage.get<{model:string;at:string}>('last-llm-model'),last_error:await this.ctx.storage.get('last-llm-error')??null});
+   if(action==='/llm-status')return json({...await this.ctx.storage.get<{model:string;at:string}>('last-llm-model'),last_error:await this.ctx.storage.get('last-llm-error')??null,last_recovery:await this.ctx.storage.get('last-llm-recovery')??null});
    if(action==='/operations'){
     await this.backfill();await this.operations().tick();await this.schedule();return json({...await this.operations().snapshot(),pending_deletions:await this.privacy().pending()});
    }
@@ -288,7 +289,7 @@ export class GoogleCalendarConnection {
     if(clinic){
      const patients=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);
      patients.patientContact=input.contact;
-     const provider=new ChatProvider({timeoutMs:15000,fallbackModel:this.env.LLM_PROVIDER!=='openai'&&this.env.PLAYGROUND_LLM_MODEL?this.env.OPENROUTER_MODEL:undefined,provider:this.env.LLM_PROVIDER==='openai'?'openai':'openrouter',key:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_API_KEY:this.env.OPENROUTER_API_KEY)!,model:(this.env.LLM_PROVIDER==='openai'?this.env.OPENAI_MODEL:(this.env.PLAYGROUND_LLM_MODEL??this.env.OPENROUTER_MODEL))!},this.transport);
+     const provider=new ChatProvider(playgroundProviderConfig(this.env),this.transport);
      const saved=await this.ctx.storage.get<{patient?:Patient}>('secretary:'+createHash('sha256').update(scope+'|'+input.contact).digest('hex'));
      const pendingOperator=await this.ctx.storage.list?.<{id:string;done?:boolean}>({prefix:'operator-operation:'});const owned=(await this.operations().snapshot()).appointments.filter(a=>a.patient_id===saved?.patient?.id);if([...pendingOperator??[]].some(([,j])=>!j.done&&owned.some(a=>a.id===j.id)))throw new AppError('booking_uncertain',409);
      const pendingBooking=saved?.patient?await makeEngine('patient-'+saved.patient.id,saved.patient).context(input.contact):undefined;

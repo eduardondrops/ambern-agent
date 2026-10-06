@@ -32,7 +32,7 @@ export function providerErrorCode(status:number,metadata?:unknown):string {
 
 // Only read-only interpretation is retried. Financial/configuration errors need intervention.
 export function transientProviderError(error:unknown):boolean {
- return error instanceof AppError&&['provider_unavailable','provider_timeout','provider_unreachable'].includes(error.code);
+ return error instanceof AppError&&!(error instanceof ProviderError&&error.diagnostic.retry_managed)&&['provider_unavailable','provider_timeout','provider_unreachable'].includes(error.code);
 }
 
 export type ProviderDiagnostic={
@@ -41,6 +41,9 @@ export type ProviderDiagnostic={
  response_format:'json_schema'|'json_object'|'text';
  schema_name:'secretary_plan'|'secretary_reply'|'response'|'reply'|'other';
  compatibility_attempted:boolean;
+ attempts?:number;
+ fallback_attempted?:boolean;
+ retry_managed?:boolean;
 };
 export class ProviderError extends AppError {
  constructor(code:string,public readonly diagnostic:ProviderDiagnostic){super(code,503);}
@@ -73,4 +76,11 @@ export function structuredOutputRefusal(status:number,error:unknown):boolean {
  const {text}=refusalDetails(error);
  if(/context length|too many tokens|max_tokens|moderation|content policy|safety|guardrail/.test(text))return false;
  return /unsupported|not support|doesn't support|invalid|not allowed|not available|cannot|failed to|unable to/.test(text);
+}
+
+export function optionalParameterRefusal(status:number,error:unknown):'reasoning'|'temperature'|undefined {
+ if(![400,422].includes(status))return undefined;
+ const parameter=rejectedParameter(error),{text}=refusalDetails(error);
+ if(!['reasoning','temperature'].includes(parameter)||/context length|too many tokens|max_tokens|moderation|content policy|safety|guardrail/.test(text))return undefined;
+ return /unsupported|not support|doesn't support|not allowed|cannot.*(?:disable|set)|only.*(?:default|supported)/.test(text)?parameter as 'reasoning'|'temperature':undefined;
 }

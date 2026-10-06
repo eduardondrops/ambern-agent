@@ -3,10 +3,10 @@ import {randomUUID,createECDH,randomBytes} from 'node:crypto';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const bundle=await build({entryPoints:['src/worker.ts'],bundle:true,write:false,format:'esm',platform:'browser',external:['node:crypto']});
-const token='t'.repeat(48),origin='https://worker.test';let modelCalls=0,dbCalls=0,eventWrites=0;const events=new Map(),patients=new Map();let deletes=0,pushes=0;const operationRecords=[],reminderMessages=[];
+const token='t'.repeat(48),origin='https://worker.test';let modelCalls=0,dbCalls=0,eventWrites=0,recoveryCalls=0;let recoveryInjected=false;const events=new Map(),patients=new Map();let deletes=0,pushes=0;const operationRecords=[],reminderMessages=[];
 const multi=process.env.SECRETARY_MULTI==='1',natural=process.env.NATURAL_LANGUAGE==='1';
 const clinic={name:'Teste',services:['Dermatologia','Retorno de cirurgia'],professionals:[{id:'principal',name:'Principal',calendar_id:'calendar'},{id:'segundo',name:'Segundo',calendar_id:'other-calendar'}],hours:{weekdays:[1,2,3,4,5],open:480,close:1080},faq:[]};
-const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-29',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,durableObjects:{CLINIC_NOTIFICATIONS:{className:'ClinicNotifications',useSQLite:true},GOOGLE_CALENDAR_CONNECTIONS:{className:'GoogleCalendarConnection',useSQLite:true},WHATSAPP_CONVERSATIONS:{className:'WhatsAppConversation',useSQLite:true}},bindings:{...(multi?{PLAYGROUND_CLINIC_CONFIG:JSON.stringify(clinic)}:{}),ENABLE_PLAYGROUND_SECRETARY:'true',ENABLE_AGENT_TEST_ENDPOINT:'true',ENABLE_CALENDAR_BOOKING:'true',AGENT_TEST_TOKEN:token,LLM_PROVIDER:'openrouter',OPENROUTER_MODEL:'fake',OPENROUTER_API_KEY:'fake',SUPABASE_URL:'https://db.test',SUPABASE_SECRET_KEY:'fake',ORGANIZATION_ID:'org',AGENT_ID:'agent',GOOGLE_CLIENT_ID:'mock',GOOGLE_CLIENT_SECRET:'mock',GOOGLE_REDIRECT_URI:origin+'/api/calendar/callback',GOOGLE_CALENDAR_ID:'calendar'},outboundService:async req=>{
+const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-29',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,durableObjects:{CLINIC_NOTIFICATIONS:{className:'ClinicNotifications',useSQLite:true},GOOGLE_CALENDAR_CONNECTIONS:{className:'GoogleCalendarConnection',useSQLite:true},WHATSAPP_CONVERSATIONS:{className:'WhatsAppConversation',useSQLite:true}},bindings:{...(multi?{PLAYGROUND_CLINIC_CONFIG:JSON.stringify(clinic)}:{}),ENABLE_PLAYGROUND_SECRETARY:'true',ENABLE_AGENT_TEST_ENDPOINT:'true',ENABLE_CALENDAR_BOOKING:'true',AGENT_TEST_TOKEN:token,LLM_PROVIDER:'openrouter',OPENROUTER_MODEL:natural?'openrouter/free':'fake',...(natural?{PLAYGROUND_LLM_MODEL:'fixture/primary:free'}:{}),OPENROUTER_API_KEY:'fake',SUPABASE_URL:'https://db.test',SUPABASE_SECRET_KEY:'fake',ORGANIZATION_ID:'org',AGENT_ID:'agent',GOOGLE_CLIENT_ID:'mock',GOOGLE_CLIENT_SECRET:'mock',GOOGLE_REDIRECT_URI:origin+'/api/calendar/callback',GOOGLE_CALENDAR_ID:'calendar'},outboundService:async req=>{
  const url=new URL(req.url);
  if(url.hostname==='fcm.googleapis.com'){pushes++;assert.match(req.headers.get('Authorization'),/^vapid /);return new Response('',{status:201});}
  if(url.hostname==='oauth2.googleapis.com')return Response.json({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,scope:'https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/calendar.events'});
@@ -33,11 +33,14 @@ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate
  if(url.pathname.endsWith('/operations_conversations'))return Response.json([]);
  }
  if(url.hostname==='openrouter.ai'){
+  if(req.method==='GET'&&['/api/v1/key','/api/v1/credits'].includes(url.pathname))return Response.json({data:url.pathname.endsWith('/key')?{limit:null,is_free_tier:true}:{total_credits:0,total_usage:0}});
   modelCalls++;const b=await req.json(),last=b.messages.at(-1);
+  if(natural&&last.role==='user'&&last.content.startsWith('qria')&&!recoveryInjected){recoveryInjected=true;assert.equal(b.models[0],'fixture/primary:free');return Response.json({model:'fixture/primary',choices:[{finish_reason:'length',message:{content:'{"intent":'}}]});}
+  if(b.model==='google/gemma-4-31b-it:free'){recoveryCalls++;assert.equal(b.models,undefined);assert.equal(b.response_format.type,'json_object');}
   let decision;
-  if(last.role==='system')decision={reply:JSON.parse(last.content).base};
+  if(last.role==='system'&&b.response_format.json_schema?.name==='secretary_reply')decision={reply:JSON.parse(last.content).base};
   else {
-   const message=last.content,text=message.toLowerCase(),date=message.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+   const message=b.messages.filter(m=>m.role==='user').at(-1).content,text=message.toLowerCase(),date=message.match(/\d{4}-\d{2}-\d{2}/)?.[0];
    decision=text.includes('agendar consulta')||text.startsWith('qria')?{intent:'book',service:text.includes('retorno')?'Retorno de cirurgia':'Dermatologia',date,time:'15h'}:
     text.startsWith('mudar o objetivo')?{intent:'reason',service:'Retorno de cirurgia'}:
     text.startsWith('remarcar')||text.startsWith('não consigo')?{intent:'move',date,time:'16h'}:
@@ -111,6 +114,11 @@ try{
  assert.match(await other('minhas consultas'),/telefone/);assert.match(await other('11999990001'),/Encontrei/);assert.match(await other('sim'),/Retorno de cirurgia/);
  assert.match(await other(natural?'tira minha consulta da agenda':'cancelar consulta'),/confirm/);assert.match(await other('confirmo'),/cancelada/);assert.equal(events.size,0);assert.equal(deletes,1);
  assert.match(await other('confirmo'),/Não há uma proposta/);assert.equal(deletes,1);assert.ok(modelCalls>0);
+ if(natural&&process.env.PROCEDURES!=='1'){
+  assert.equal(recoveryCalls,1);assert.equal(recoveryInjected,true);
+  const ai=await (await send('/api/panel/ai-status','GET',undefined,cookie)).json();assert.equal(ai.last_recovery.attempts,2);assert.equal(ai.last_recovery.fallback_used,true);assert.equal(ai.last_recovery.previous_error,'provider_truncated_response');assert.ok(ai.recovery_models.includes('google/gemma-4-31b-it:free'));
+  console.log('Secretary workerd: truncated primary recovered through a free concrete model, identity and draft retained, one creation and no duplicated calendar mutations passed (mock upstreams).');
+ }
  if(multi){
   await other('Agendar consulta de Dermatologia para '+day+' às 15h');await other('principal');await other('confirmo');
   await other('Agendar consulta de Dermatologia para '+day+' às 15h');await other('segundo');await other('confirmo');
