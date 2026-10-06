@@ -342,4 +342,5 @@ test('mixed date and afternoon phrases recover the period independently and neve
  const provider:Provider={async complete(){return {text:JSON.stringify({intent:'book',period:'afternoon',period_text:'à tarde'}),model:'mock',usage:{}};}};
  const yes=await planTurn('Queria marcar sexta à tarde',context,provider,now());assert.equal(yes.period,'afternoon');assert.equal(yes.day,'2026-10-09');
  const no=await planTurn('não quero à tarde',context,provider,now());assert.equal(no.period,undefined);
+ assert.equal((await planTurn('não posso de manhã, prefiro à tarde',context,provider,now())).period,'afternoon');
 });
