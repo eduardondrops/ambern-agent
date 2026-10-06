@@ -98,13 +98,14 @@ export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:
       return json({status:'cancelled',run_id});
     }
     run_id??=e instanceof AppError?e.run_id:undefined;
-    const unavailable=['provider_rate_limited','provider_invalid_response','provider_truncated_response','provider_unreachable','provider_failed','invalid_intent'];
+    const providerError=error.startsWith('provider_')||error==='invalid_intent';
+    const configurationError=['provider_insufficient_credits','provider_key_limit_exceeded','provider_budget_limited','provider_invalid_key','provider_permission_denied','provider_request_invalid','provider_model_unavailable'].includes(error);
     const calendarError=error.startsWith('calendar_')||error.startsWith('booking_');
-    if(!sending&&(unavailable.includes(error)||calendarError)){
+    if(!sending&&(providerError||calendarError)){
       // Reserve notification before sending: duplicate webhooks cannot send it twice.
       await storage.put(key,{status:'sending',run_id,error});
       try {
-        const message_id=await send(input.number,calendarError?'Não foi possível confirmar a operação de agenda. Envie “minha consulta” para conferir o resultado antes de tentar outra alteração. Se persistir, solicite atendimento humano.':'Não consegui processar esta mensagem agora. Os dados que você informou nela ainda não foram atualizados. Tente enviá-la novamente em alguns instantes.');
+        const message_id=await send(input.number,calendarError?'Não foi possível confirmar a operação de agenda. Envie “minha consulta” para conferir o resultado antes de tentar outra alteração. Se persistir, solicite atendimento humano.':configurationError?'O atendimento automático está indisponível e precisa ser conferido pela equipe. Você pode solicitar atendimento humano. Os dados desta mensagem ainda não foram atualizados.':'Não consegui processar esta mensagem agora. Os dados que você informou nela ainda não foram atualizados. Tente enviá-la novamente em alguns instantes.');
         await storage.put(key,{status:'notified',run_id,message_id,error});
         return json({status:'notified',run_id});
       }catch(notificationError){

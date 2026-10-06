@@ -1,4 +1,4 @@
-import {AppError} from './core.ts';
+import {transientProviderError} from './provider-errors.ts';
 import type {Provider,Message} from './core.ts';
 import type {ClinicConfig} from './clinic-config.ts';
 import {normalize} from './clinic-config.ts';
@@ -82,7 +82,7 @@ export async function interpretMessage(message:string,c:DialogueContext,provider
  let completion;
  try{completion=await provider.complete(messages);}catch(e){
   // Interpretation is read-only. Retry one transient upstream failure, never an agenda mutation.
-  if(!(e instanceof AppError)||!['provider_failed','provider_unreachable'].includes(e.code))throw e;
+  if(!transientProviderError(e))throw e;
   completion=await provider.complete(messages);
  }
  let o:any;try{o=JSON.parse(completion.text);}catch{return clarify(c);}

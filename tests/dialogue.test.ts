@@ -40,7 +40,7 @@ test('grounded intake and semantic human handoff use controlled results',async()
 });
 
 test('one transient model failure is retried without an action; rate limit is not retried',async()=>{
- let calls=0;const p:Provider={async complete(){calls++;if(calls===1)throw new AppError('provider_failed',503);return {text:'{"intent":"cancel"}',model:'test',usage:{}};}};
+ let calls=0;const p:Provider={async complete(){calls++;if(calls===1)throw new AppError('provider_unavailable',503);return {text:'{"intent":"cancel"}',model:'test',usage:{}};}};
  assert.deepEqual(await interpretMessage('tira minha consulta da agenda',context,p,now),{message:'cancelar consulta'});assert.equal(calls,2);
  calls=0;await assert.rejects(interpretMessage('tira minha consulta da agenda',context,{async complete(){calls++;throw new AppError('provider_rate_limited',503);}},now),/provider_rate_limited/);assert.equal(calls,1);
 });
@@ -51,4 +51,12 @@ test('Brazilian dotted dates are dates, with leap day and invalid-date validatio
  assert.equal(naturalDate('12.10.2026',now),'2026-10-12');
  assert.equal(naturalDate('31.02.2027',now),null);
  assert.equal(naturalDate('29.02.2028',now),'2028-02-29');
+});
+
+test('financial and configuration refusals are not retried as transient failures',async()=>{
+ for(const code of ['provider_insufficient_credits','provider_key_limit_exceeded','provider_budget_limited','provider_invalid_key','provider_request_invalid','provider_model_unavailable','provider_failed']){
+  let calls=0;
+  await assert.rejects(interpretMessage('tira minha consulta da agenda',context,{async complete(){calls++;throw new AppError(code,503);}},now),e=>e instanceof AppError&&e.code===code);
+  assert.equal(calls,1,code);
+ }
 });
