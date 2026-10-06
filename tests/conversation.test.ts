@@ -228,3 +228,15 @@ test('two unresolved registration attempts hand off and preserve the conversatio
  assert.equal((await f.send('53981020665')).state,undefined);
  const r=await f.send('53981020666');assert.equal(r.state,'handoff');assert.match(r.reply,/duas tentativas/);assert.equal(f.patients.size,0);assert.equal(f.deletes(),0);
 });
+
+test('natural conversation retries one temporary read-only failure and stops on financial refusal',async()=>{
+ const context:TurnContext={history:[],intake:{},request:{},clinic:clinicConfig(undefined,'test-calendar')};
+ let calls=0;
+ const p:Provider={async complete(){calls++;if(calls===1)throw new AppError('provider_unavailable',503);return {text:'{"intent":"book"}',model:'mock',usage:{}};}};
+ assert.equal((await planTurn('qria marcar uma cnsulta',context,p,now())).intent,'book');assert.equal(calls,2);
+ for(const code of ['provider_insufficient_credits','provider_key_limit_exceeded','provider_budget_limited','provider_invalid_key','provider_request_invalid','provider_model_unavailable']){
+  calls=0;
+  await assert.rejects(planTurn('qria marcar uma cnsulta',context,{async complete(){calls++;throw new AppError(code,503);}},now()),e=>e instanceof AppError&&e.code===code);
+  assert.equal(calls,1,code);
+ }
+});

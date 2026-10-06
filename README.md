@@ -1,8 +1,10 @@
-# Ambern Agent — v0.18.0
+# Ambern Agent — v0.18.1
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Erros de IA distinguem saldo/limite financeiro, credencial, parâmetros, modelo e indisponibilidade. O diagnóstico em Integrações alerta saldo negativo e explica que o limite da chave não constitui saldo. Chamadas de interpretação só repetem falhas temporárias; operações de agenda não são repetidas por esse mecanismo.
 
 Central, painel e playground com identidade visual compartilhada, banners próprios, fotos de clínicas e interações acessíveis. Guia: [docs/UI_DESIGN.md](docs/UI_DESIGN.md).
 

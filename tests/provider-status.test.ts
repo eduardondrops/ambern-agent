@@ -15,3 +15,17 @@ test('credits unavailable is not a zero balance and authentication/rate failures
  for(const code of [401,429,500]){const status=await providerStatus(env,async()=>Response.json({error:'private-body'},{status:code}));assert.notEqual(status.status,'authenticated');assert.doesNotMatch(JSON.stringify(status),/private-body|private-key/);}
  let calls=0;assert.equal((await providerStatus({},async()=>{calls++;throw Error();})).status,'missing_key');assert.equal(calls,0);
 });
+
+test('negative account balance is warned even with positive key margin and unused free quota',async()=>{
+ let calls=0;
+ const r=await providerStatus({OPENROUTER_API_KEY:'private-key',OPENROUTER_MODEL:'openrouter/free'},async input=>{
+  calls++;return Response.json({data:String(input).endsWith('/key')?{limit:0.1,limit_remaining:0.1,free_model_daily_requests:{used:0,limit:50,remaining:50}}:{total_credits:0,total_usage:0.200563}});
+ });
+ assert.equal(calls,2);assert.equal(r.status,'authenticated');
+ assert.equal((r as any).account_balance_usd,-0.200563);assert.equal((r as any).key_remaining_usd,0.1);assert.equal((r as any).credit_state,'negative_balance');
+ assert.match(r.message,/Saldo da conta negativo/);assert.match(r.message,/modelos gratuitos/);assert.doesNotMatch(JSON.stringify(r),/private-key/);
+});
+test('zero balance alone does not diagnose a negative balance or block free models',async()=>{
+ const r=await providerStatus({OPENROUTER_API_KEY:'private-key'},async input=>Response.json({data:String(input).endsWith('/key')?{limit:null,limit_remaining:null}:{total_credits:0,total_usage:0}}));
+ assert.equal((r as any).credit_state,'not_confirmed');assert.doesNotMatch(r.message,/negativo/);
+});

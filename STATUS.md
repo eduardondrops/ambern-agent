@@ -1,3 +1,13 @@
+# Status — v0.18.1 — 06/10/2026 UTC
+
+## Diagnóstico de recusas de IA
+
+- Investigação read-only encontrou provider_failed às 15:04 UTC. O operador informou saldo OpenRouter de −US$ 0,2006 e margem da chave de US$ 0,10. Saldo negativo pode impedir modelos gratuitos segundo a documentação oficial; o HTTP original foi descartado pela versão anterior, portanto não é possível confirmar retrospectivamente 402 naquela chamada.
+- Gateway distingue 401/402/403/400/404/408/422/429/500/502/503/504, inclusive envelope de erro sob HTTP 200. Metadado limit_source de 402 separa limite da chave e orçamento simultâneo. Somente categorias controladas são persistidas; corpos do provedor, credenciais e prompts não são registrados.
+- Interpretação repete uma única falha temporária (rede, timeout, indisponibilidade); crédito, chave, configuração e limite simultâneo não são repetidos imediatamente. Operações de agenda continuam fora dessa repetição.
+- Playground/painel têm mensagens específicas; Integrações alerta saldo negativo e explica a margem da chave. WhatsApp legado dá aviso de equipe para recusas financeiras/configuração, sem divulgar valores ao paciente.
+- Nenhuma alteração de chave, modelo, saldo, RAG, esquema ou consulta real. Validação e publicação em conferência; execução local indisponível nesta sessão. O restabelecimento das chamadas reais depende da regularização da conta pelo operador.
+
 # Status — v0.18.0 — 06/10/2026 UTC
 
 ## Identidade visual e experiência de operação
