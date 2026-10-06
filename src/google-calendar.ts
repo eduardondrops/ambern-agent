@@ -10,6 +10,7 @@ import {clinicConfig} from './clinic-config.ts';
 import {ClinicSetup} from './onboarding.ts';
 import {durableAgencyEnvironment} from './agency-runtime.ts';
 import {ChatProvider} from './provider.ts';
+import {trackedProvider} from './provider-observability.ts';
 import {ConversationalSecretary} from './conversation.ts';
 import {SupabaseRepository} from './repository.ts';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
@@ -226,7 +227,7 @@ export class GoogleCalendarConnection {
   try{
    this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv,req);
    this.activeClinic=await this.clinic();
-   if(action==='/llm-status')return json(await this.ctx.storage.get('last-llm-model')??null);
+   if(action==='/llm-status')return json({...await this.ctx.storage.get<{model:string;at:string}>('last-llm-model'),last_error:await this.ctx.storage.get('last-llm-error')??null});
    if(action==='/operations'){
     await this.backfill();await this.operations().tick();await this.schedule();return json({...await this.operations().snapshot(),pending_deletions:await this.privacy().pending()});
    }
@@ -294,7 +295,7 @@ export class GoogleCalendarConnection {
      if(!pendingBooking?.proposal&&!pendingBooking?.draft&&(affirmative(input.message)||/^(confirmo (?:minha )?presenca|vou sim|estarei ai|estarei presente|pode confirmar minha presenca)[.!]?$/i.test(input.message.normalize('NFD').replace(/[\u0300-\u036f]/g,'')))&&await this.operations().confirmPresence(input.contact)){await this.schedule();return json({reply:'Obrigada! Sua presença está confirmada. Até a consulta.'});}
      const facts=await knowledgeFacts(patients,this.env.ORGANIZATION_ID!,this.env.AGENT_ID!,input.message);
      const turnClinic={...clinic,faq:[...clinic.faq,...(clinic.address?[{question:'Qual o endereço da clínica? Como chegar?',answer:'Endereço da clínica: '+clinic.address}]:[]),...(clinic.phone?[{question:'Qual o telefone da clínica?',answer:'Telefone da clínica: '+clinic.phone}]:[]),...facts]};
-     const tracked={complete:async(...args:Parameters<ChatProvider['complete']>)=>{const result=await provider.complete(...args);await this.ctx.storage.put('last-llm-model',{model:result.model,at:new Date().toISOString()});return result;}};
+     const tracked=trackedProvider(provider,this.ctx.storage);
      const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,tracked,patient=>makeEngine('patient-'+patient.id,patient));
      const result=await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]);
      if(result.state==='handoff'&&notificationNamespace(this.env)){

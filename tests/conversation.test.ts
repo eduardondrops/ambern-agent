@@ -27,7 +27,7 @@ function fixture(clock=now){
  const secretary=new ConversationalSecretary(storage,{async patient(phone,name,insurance){if(!patients.has(phone)&&name)patients.set(phone,{id:randomUUID(),phone,name,insurance:insurance!});return patients.get(phone)??null;}},clinic,'tenant',provider,make,clock);
  const send=(message:string,plan?:unknown,contact='session',request_id=randomUUID())=>{if(plan){const p=plan as Record<string,unknown>;for(const k of ['service','insurance','professional','period'])if(p[k]!==undefined)p[k+'_text']=message;plans.set(message,p);}return secretary.handle({message,contact,request_id},{},version);};
  const register=()=>send('Sou a Lia, 11999990001, particular. Quero geral na segunda às 15h.',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda',time:'15h'});
- return {send,register,events,patients,prompts,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
+ return {send,register,events,patients,prompts,provider,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
 }
 test('natural multi-field intake creates a proposal in one turn, history keeps original wording, mutations need explicit consent',async()=>{
  const f=fixture();assert.match((await f.register()).reply,/Posso confirmar/);assert.equal(f.patients.size,1);assert.equal(f.writes(),0);
@@ -238,5 +238,30 @@ test('natural conversation retries one temporary read-only failure and stops on 
   calls=0;
   await assert.rejects(planTurn('qria marcar uma cnsulta',context,{async complete(){calls++;throw new AppError(code,503);}},now()),e=>e instanceof AppError&&e.code===code);
   assert.equal(calls,1,code);
+ }
+});
+
+test('reported insurance declaration continues the existing intake even if every model call is refused',async()=>{
+ const f=fixture();
+ assert.match((await f.send('quero agendar uma consulta',{intent:'book'})).reply,/telefone/);
+ assert.match((await f.send('11999990055')).reply,/chama|nome/);
+ assert.match((await f.send('Rafaela',{intent:'answer',name:'Rafaela'})).reply,/convênio|particular/);
+ let calls=0;f.provider.complete=async()=>{calls++;throw new AppError('provider_request_invalid',503);};
+ const result=await f.send('Tenho convenio IPe');
+ assert.match(result.reply,/motivo|atendimento/);assert.equal(calls,0);
+ assert.equal(f.patients.size,1);assert.equal([...f.patients.values()][0]!.name,'Rafaela');assert.equal([...f.patients.values()][0]!.insurance,true);assert.equal(f.writes(),0);
+});
+test('insurance extraction works before acceptance rules exist and avoids treating a clinical statement as insurance',async()=>{
+ const clinic=clinicConfig(undefined,'test-calendar');
+ const context:TurnContext={history:[],intake:{phone:'11999990055',name:'Rafaela'},request:{},task:'book',clinic};
+ const blocked:Provider={async complete(){throw new AppError('provider_request_invalid',503);}};
+ for(const phrase of ['Tenho convenio IPe','Tenho convênio Ipê','Uso o plano de saúde IPE']){
+  const p=await planTurn(phrase,context,blocked,now());assert.equal(p.intent,'answer');assert.equal(p.insurance,true);assert.match(p.insurance_name!,/ipe|ipê/i);
+ }
+ clinic.payment={private_allowed:true,insurance_mode:'listed',accepted:[{name:'Ipê',aliases:['IPE']}]};
+ assert.equal((await planTurn('Tenho convenio IPe',context,blocked,now())).insurance_name,'Ipê');
+ const semantic:Provider={async complete(){return {text:'{"intent":"clarify"}',model:'mock',usage:{}};}};
+ for(const phrase of ['Tenho alergia','Tenho dor','Tenho convênio mas quero particular','Não tenho convênio Ipê']){
+  const p=await planTurn(phrase,context,semantic,now());assert.equal(p.insurance,undefined);assert.equal(p.insurance_name,undefined);
  }
 });
