@@ -13,7 +13,7 @@ Central `/agencias`, painel `/painel` e laboratório `/playground` compartilham 
 
 ## Banners e origem
 
-Imagens decorativas geradas com a ferramenta nativa de geração de imagens. Não representam a clínica real, seus profissionais ou pacientes. Texto é HTML acessível, não texto embutido nas imagens. PNGs gerados foram convertidos para WebP, 2048 × 683, qualidade 86, sem edição de conteúdo. Os dois assets finais somam aproximadamente 232 KiB e são publicados pelo recurso de assets estáticos do Cloudflare Workers.
+Imagens decorativas geradas com a ferramenta nativa de geração de imagens. Não representam a clínica real, seus profissionais ou pacientes. Texto é HTML acessível, não texto embutido nas imagens. PNGs gerados foram convertidos para WebP, 2048 × 683, qualidade 86, sem edição de conteúdo. Os dois assets finais somam aproximadamente 225 KiB e são publicados pelo recurso de assets estáticos do Cloudflare Workers.
 
 - `public/assets/clinic-banner-v1.webp`: recepção contemporânea; banner da central, visão geral e acesso do painel.
 - `public/assets/studio-banner-v1.webp`: composição cerâmica abstrata; conversa vazia e acesso do playground.
@@ -31,3 +31,5 @@ Use case: stylized-concept. Asset type: wide premium website banner for Ambern A
 211 testes existentes e novos, lint/typecheck, build e bundle Wrangler. Workerd: central multi-clínica, playground/agenda e webhook/intervenção, com serviços externos simulados. Navegador Chromium: 1440, 768 e 390 px; busca, modal, navegação, recolhimento lateral, resizer por teclado, paginação, chat/memória/pausa/retomada e clique animado; sem erro JavaScript ou overflow da página nos percursos. Dados e APIs de navegador simulados, sem criar clínica, consulta ou mensagem real na produção. Não representa validação de entrega em WhatsApp/Android físico.
 
 Não houve mudança de esquema, credenciais, regras de atendimento, OAuth, RAG ou configurações publicadas de clínicas.
+
+Produção confirmada em 06/10/2026 pelo PR #3: health 0.18.0, CI/Workers Builds principal aprovados, ambos os WebP disponíveis, três interfaces autenticadas renderizadas em Chromium e configuração/RAG/rascunho/Google com fingerprint preservado. Nenhuma mensagem, clínica ou consulta foi criada/alterada na produção para testar.
