@@ -1,8 +1,11 @@
-# Ambern Agent — v0.17.0
+# Ambern Agent — v0.18.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Central, painel e playground com identidade visual compartilhada, banners próprios, fotos de clínicas e interações acessíveis. Guia: [docs/UI_DESIGN.md](docs/UI_DESIGN.md).
+
 
 Central **/agencias** para criar e abrir clínicas isoladas, com configurações e credenciais de IA próprias. Localização exata cadastrada na identidade e diagnóstico de saldo/modelo em Integrações. Guia: [docs/AGENCIES.md](docs/AGENCIES.md).
 
@@ -288,3 +291,4 @@ Cada envio do agente pela Evolution aguarda pelo menos 5 segundos após a respos
 ## Intervenção automática completa — v0.17.2
 
 Responder pelo WhatsApp da clínica pausa imediatamente a conversa no Supabase, inclusive durante uma execução da IA. Uma resposta antiga não pode reativar a conversa nem substituir sua memória. O painel identifica a intervenção e oferece **Retomar IA**; os 5 segundos de espera e o filtro de ecos continuam ativos. Agenda WhatsApp revalida controle antes das mutações. Detalhes e teste físico: [docs/WHATSAPP_HANDOFF.md](docs/WHATSAPP_HANDOFF.md).
+

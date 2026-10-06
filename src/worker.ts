@@ -1,3 +1,4 @@
+import {uiAsset} from './ui-design.ts';
 import {agenciesRoute} from './agencies.ts';
 import {agencyEnvironment,selectedAgency} from './agency-runtime.ts';
 import {agencyAsset} from './agency-ui.ts';
@@ -97,10 +98,11 @@ export default {
     const clean=new Headers(request.headers);clean.delete('x-ambern-context');request=new Request(request,{headers:clean});
     const rootEnv=env;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.17.2'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.18.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
+      const shared=request.method==='GET'?uiAsset(path):null;if(shared)return shared;
       if(path.startsWith('/api/agencies/'))return agenciesRoute(request,rootEnv);
       const macro=request.method==='GET'?agencyAsset(path):null;if(macro)return macro;
       if((env as any).AMBERN_DIRECTORY&&path!=='/api/playground/session'){const id=selectedAgency(request,env.AGENT_TEST_TOKEN??'');if(!id)return Response.json({error:'invalid_agency_selection'},{status:401});try{env=await agencyEnvironment(id,rootEnv);}catch{return Response.json({error:'agency_not_found'},{status:404});}}
@@ -133,3 +135,4 @@ export default {
     return handler(request);
   },
 };
+
