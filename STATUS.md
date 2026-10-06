@@ -6,7 +6,7 @@
 - Gateway distingue 401/402/403/400/404/408/422/429/500/502/503/504, inclusive envelope de erro sob HTTP 200. Metadado limit_source de 402 separa limite da chave e orçamento simultâneo. Somente categorias controladas são persistidas; corpos do provedor, credenciais e prompts não são registrados.
 - Interpretação repete uma única falha temporária (rede, timeout, indisponibilidade); crédito, chave, configuração e limite simultâneo não são repetidos imediatamente. Operações de agenda continuam fora dessa repetição.
 - Playground/painel têm mensagens específicas; Integrações alerta saldo negativo e explica a margem da chave. WhatsApp legado dá aviso de equipe para recusas financeiras/configuração, sem divulgar valores ao paciente.
-- Nenhuma alteração de chave, modelo, saldo, RAG, esquema ou consulta real. Validação e publicação em conferência; execução local indisponível nesta sessão. O restabelecimento das chamadas reais depende da regularização da conta pelo operador.
+- Nenhuma alteração de chave, modelo, saldo, RAG, esquema ou consulta real. Validação em GitHub Actions aprovada: 221 testes, lint/typecheck, bundle Wrangler e todas as regressões Workerd (serviços externos simulados). PR #4 integrado na main em a48dc6a6202ee5894bf87bc874149ab61e9ecb4c; CI principal e Workers Builds aprovados, smoke read-only público confirmou /health 0.18.1. Execução local indisponível nesta sessão; não houve validação de inferência real após recarga. O restabelecimento das chamadas reais depende da regularização da conta pelo operador.
 
 # Status — v0.18.0 — 06/10/2026 UTC
 
