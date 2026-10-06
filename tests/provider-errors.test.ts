@@ -25,7 +25,7 @@ test('402 key and simultaneous budget limits are distinct from insufficient acco
 test('an error envelope under HTTP 200 cannot be accepted as a successful reply',async()=>{
  for(const code of [402,429,503]){
   const p=new ChatProvider(config,async()=>Response.json({error:{code,...privateBody},choices:[{message:{content:'Consulta confirmada'}}]}));
-  await assert.rejects(p.complete([]),e=>e instanceof AppError&&e.code===({402:'provider_insufficient_credits',429:'provider_rate_limited',503:'provider_unavailable'} as Record<number,string>)[code]);
+  await assert.rejects(p.complete([]),e=>{assert.ok(e instanceof ProviderError);assert.equal(e.diagnostic.http_status,200);return e.code===({402:'provider_insufficient_credits',429:'provider_rate_limited',503:'provider_unavailable'} as Record<number,string>)[code];});
  }
  const unknown=new ChatProvider(config,async()=>Response.json({error:{message:'private-key'}}));
  await assert.rejects(unknown.complete([]),/provider_failed/);

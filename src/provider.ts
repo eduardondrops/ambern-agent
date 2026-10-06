@@ -28,7 +28,7 @@ export class ChatProvider implements Provider {
      body.messages=[...messages,{role:'system',content:'Retorne somente um objeto JSON com os campos do esquema solicitado: '+JSON.stringify(options!.schema)+'. Use null quando não houver informação explícita. Não acrescente campos.'}];
      continue;
     }
-    throw new ProviderError(providerErrorCode(status,envelope?.metadata),{http_status:status,parameter:rejectedParameter(envelope),response_format:body.response_format?.type??'text',schema_name:['secretary_plan','secretary_reply','response','reply'].includes(schemaName)?schemaName as 'secretary_plan'|'secretary_reply'|'response'|'reply':'other',compatibility_attempted:attempt>0});
+    throw new ProviderError(providerErrorCode(status,envelope?.metadata),{http_status:response.status,parameter:rejectedParameter(envelope),response_format:body.response_format?.type??'text',schema_name:['secretary_plan','secretary_reply','response','reply'].includes(schemaName)?schemaName as 'secretary_plan'|'secretary_reply'|'response'|'reply':'other',compatibility_attempted:attempt>0});
    }
    const text=data?.choices?.[0]?.message?.content;
    if(data?.choices?.[0]?.finish_reason==='length')throw new AppError('provider_truncated_response',502);
