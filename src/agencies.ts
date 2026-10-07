@@ -7,6 +7,7 @@ import {setupIssues} from './onboarding.ts';
 import {directory,selectionCookie,selectedAgency,agencyEnvironment,validAgencyID} from './agency-runtime.ts';
 import type {Env} from './worker.ts';
 import type {CalendarStorage,CalendarNamespace} from './google-calendar.ts';
+import {widgetSettings,widgetUUID,type WidgetConfig} from './widget-config.ts';
 type Agency={id:string;name:string;organization:string;agent:string;status:'draft'|'active';calendar_id:string;created_at:string;revision:number;settings:Record<string,string>};
 const json=(v:unknown,status=200,headers:Record<string,string>={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store',...headers}});
 const publicAgency=(a:Agency)=>{const provider=a.settings.LLM_PROVIDER||'openrouter';return {id:a.id,name:a.name,status:a.status,calendar_id:a.calendar_id,revision:a.revision,created_at:a.created_at,provider,model:provider==='openai'?a.settings.OPENAI_MODEL||'':a.settings.PLAYGROUND_LLM_MODEL||a.settings.OPENROUTER_MODEL||'',key_configured:!!(provider==='openai'?a.settings.OPENAI_API_KEY:a.settings.OPENROUTER_API_KEY),evolution_configured:!!a.settings.EVOLUTION_API_KEY};};
@@ -29,6 +30,7 @@ export class AgencyDirectory {
  }
  private async handle(req:Request){try{
   const path=new URL(req.url).pathname,agencies=await this.agencies();
+  if(path.startsWith('/widget-'))return await this.widget(req,agencies);
   if(path==='/list')return json({agencies:agencies.map(a=>{const out=publicAgency(a);return a.id==='primary'?{...out,key_configured:!!((a.settings.LLM_PROVIDER||this.env.LLM_PROVIDER)==='openai'?(a.settings.OPENAI_API_KEY||this.env.OPENAI_API_KEY):(a.settings.OPENROUTER_API_KEY||this.env.OPENROUTER_API_KEY)),provider:a.settings.LLM_PROVIDER||this.env.LLM_PROVIDER||'openrouter',model:(a.settings.LLM_PROVIDER||this.env.LLM_PROVIDER)==='openai'?a.settings.OPENAI_MODEL||this.env.OPENAI_MODEL:a.settings.PLAYGROUND_LLM_MODEL||this.env.PLAYGROUND_LLM_MODEL||this.env.OPENROUTER_MODEL}:out;})});
   if(path==='/runtime'){const a=agencies.find(a=>a.id===new URL(req.url).searchParams.get('id'));if(!a)throw new AppError('agency_not_found',404);return json({overrides:this.overrides(a)});}
   const b=await req.json() as any;if(!b||typeof b!=='object'||Array.isArray(b))throw new AppError('invalid_input',400);
@@ -50,6 +52,41 @@ export class AgencyDirectory {
   }else throw new AppError('not_found',404);
   a.revision++;await this.ctx.storage.put('agencies',agencies);return json({agency:publicAgency(a)});
  }catch(e){return json({error:e instanceof AppError?e.code:'directory_failed'},e instanceof AppError?e.status:500);}}
+ private async widget(req:Request,agencies:Agency[]):Promise<Response>{
+  const url=new URL(req.url),path=url.pathname,all=await this.ctx.storage.get<Record<string,WidgetConfig>>('website-widgets')??{};
+  if(path==='/widget-config'&&req.method==='GET'){
+   const id=url.searchParams.get('agency'),agency=agencies.find(a=>a.id===id);if(!agency)throw new AppError('agency_not_found',404);
+   const widget=all[agency.id]??{id:randomUUID(),enabled:false,origins:[],color:'#6654c0',position:'right' as const,revision:0};
+   if(!all[agency.id]){all[agency.id]=widget;await this.ctx.storage.put('website-widgets',all);}return json({widget});
+  }
+  if(path==='/widget-resolve'&&req.method==='GET'){
+   const id=url.searchParams.get('id'),entry=Object.entries(all).find(([,w])=>w.id===id),agency=entry&&agencies.find(a=>a.id===entry[0]);
+   if(!entry||!agency||agency.status!=='active')throw new AppError('widget_not_found',404);return json({agency:agency.id,widget:entry[1]});
+  }
+  const b=await req.json() as Record<string,unknown>;
+  if(path==='/widget-config'&&req.method==='POST'){
+   const id=b.id;if(typeof id!=='string'||!agencies.some(a=>a.id===id)||!all[id])throw new AppError('widget_not_found',404);
+   if(b.revision!==all[id].revision)throw new AppError('widget_conflict',409);
+   all[id]=widgetSettings(b,all[id]);await this.ctx.storage.put('website-widgets',all);return json({widget:all[id]});
+  }
+  if(path==='/widget-quota'&&req.method==='POST'){
+   if(typeof b.widget!=='string'||!widgetUUID.test(b.widget)||typeof b.ip!=='string'||!/^[a-f0-9]{64}$/.test(b.ip)||!['session','send','read'].includes(String(b.kind)))throw new AppError('invalid_input',400);
+   const widget=Object.values(all).find(w=>w.id===b.widget);if(!widget?.enabled)throw new AppError('widget_not_available',403);
+   const now=Date.now(),minute=Math.floor(now/60000),hour=Math.floor(now/3600000),day=Math.floor(now/86400000);
+   type Counts={minute:number;hour:number;day:number;session:number;send:number;read:number;daily:number;ips:Record<string,{hour:number;minute:number;sessions:number;sends:number;reads:number}>};
+   const key='widget-quota:'+widget.id,c=await this.ctx.storage.get<Counts>(key)??{minute,hour,day,session:0,send:0,read:0,daily:0,ips:{}};
+   if(c.day!==day){c.daily=0;c.day=day;}
+   if(c.minute!==minute){c.minute=minute;c.session=0;c.send=0;c.read=0;}
+   if(c.hour!==hour){c.hour=hour;c.ips={};}
+   if(!c.ips[b.ip]&&Object.keys(c.ips).length>=2000)throw new AppError('rate_limited',429);
+   const ip=c.ips[b.ip]??{hour,minute,sessions:0,sends:0,reads:0};if(ip.minute!==minute){ip.minute=minute;ip.sends=0;ip.reads=0;}
+   if(b.kind==='session'){if(c.session>=60||ip.sessions>=15)throw new AppError('rate_limited',429);c.session++;ip.sessions++;}
+   if(b.kind==='send'){if(c.send>=120||ip.sends>=40||c.daily>=2000)throw new AppError('rate_limited',429);c.send++;c.daily++;ip.sends++;}
+   if(b.kind==='read'){if(c.read>=1200||ip.reads>=180)throw new AppError('rate_limited',429);c.read++;ip.reads++;}
+   c.ips[b.ip]=ip;await this.ctx.storage.put(key,c);return json({allowed:true});
+  }
+  throw new AppError('not_found',404);
+ }
 }
 export async function agenciesRoute(req:Request,env:Env){try{
  const url=new URL(req.url),action=url.pathname.slice('/api/agencies/'.length);if(!env.AGENT_TEST_TOKEN||!playgroundSession(req,env.AGENT_TEST_TOKEN))return json({error:'unauthorized'},401);

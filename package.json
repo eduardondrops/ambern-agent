@@ -1,12 +1,12 @@
 {
   "name": "ambern-agent",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "Ambern multi-tenant receptionist engine — milestone 1 foundation",
   "directories": {
     "test": "tests"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/sync-widget-docs.mjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "start": "node --env-file=.env dist/src/server.js",

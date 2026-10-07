@@ -298,3 +298,9 @@ Ambern presta configuração e manutenção. O médico acompanha o WhatsApp/agen
 - [x] Identidade compartilhada para central, operação e playground, com banners e fotos da clínica.
 - [x] Interações/foco/redução de movimento e responsividade verificados em navegador.
 - [ ] Validar a apresentação do MVP com a clínica piloto usando seus dados aprovados.
+
+
+## Extensão autorizada: chat incorporado ao site (07/10/2026)
+
+- v0.20: loader/bolinha, iframe público, instalação por script, configuração de domínios/identidade por clínica; mesma secretária, RAG e agenda com sessão isolada.
+- Validar no domínio final quando ele estiver disponível. Identidade verificada para retomar consultas de outro canal e notificações offline a visitantes seguem evoluções separadas.

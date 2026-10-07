@@ -6,12 +6,16 @@ import {readMemory} from './memory.ts';
 import type {Memory} from './memory.ts';
 import {mediaBucket,type Attachment} from './media.ts';
 import {AppError} from './core.ts';
+import {webContact} from './widget-config.ts';
+import type {WebsiteGuard} from './widget-access.ts';
 import type {Input,Repository,Start} from './core.ts';
 export class SupabaseRepository implements Repository {
   booking?:Repository['booking'];
   playgroundSecretary=false;
   patientContact?:string;
+  identityMode?:'visitor';
   inboxRevision?:number;
+  inboxWebsite?:WebsiteGuard;
   constructor(private config:{url:string;key:string;organization:string;agent:string},private transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){}
   async rpc(name:string,body:Record<string,unknown>):Promise<any>{
     let response:Response;
@@ -47,7 +51,7 @@ export class SupabaseRepository implements Repository {
     const state=await this.whatsappState(contact);
     if(!Number.isInteger(version)||!state||!state.ai_enabled||state.deleting||state.control_version!==version)throw new AppError('conversation_interrupted',409);
   }
-  async patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{const p=await this.rpc('playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null});if(p&&this.patientContact)await this.rpc('conversation_patient_bind',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:this.patientContact,p_patient:p.id});return p;}
+  async patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>{const visitor=this.identityMode==='visitor';if(visitor&&!this.patientContact?.startsWith('site-'))throw new AppError('unauthorized',403);const p=await this.rpc(visitor?'website_patient':'playground_patient',{p_org:this.config.organization,p_agent:this.config.agent,p_phone:phone,p_name:name??null,p_insurance:insurance??null,...(visitor?{p_contact:this.patientContact}:{})});if(p&&this.patientContact&&!visitor)await this.rpc('conversation_patient_bind',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:this.patientContact,p_patient:p.id});return p;}
   control(contact:string,request:string,action:string,content:string){return this.rpc('playground_control',{p_org:this.config.organization,p_agent:this.config.agent,p_contact:contact,p_request:request,p_action:action,p_content:content});}
   async conversationID(contact:string){const ct=await this.select('contacts',{select:'id',external_id:'eq.'+contact,limit:'1'});if(!ct[0])return null;const c=await this.select('conversations',{select:'id',agent_id:'eq.'+this.config.agent,contact_id:'eq.'+ct[0].id,limit:'1'});return c[0]?.id??null;}
   async inboxRows(conversation:string){return this.select('conversation_inbox',{select:'id,text,attachment,status,batch_id,batch_revision,run_id,transcript,classification,error_code,created_at',conversation_id:'eq.'+conversation,agent_id:'eq.'+this.config.agent,order:'created_at.desc,id.desc',limit:'100'});}
@@ -80,7 +84,7 @@ export class SupabaseRepository implements Repository {
   }
   async snapshot(contact:string):Promise<PlaygroundSnapshot> {
     // The web adapter supplies the signed-session namespace; no arbitrary JID lookup.
-    if(!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(contact))throw new AppError('invalid_contact',400);
+    if(!webContact(contact))throw new AppError('invalid_contact',400);
     const empty:PlaygroundSnapshot={state:'active',memory:{},runs:[]};
     const contacts=await this.select('contacts',{select:'id',external_id:'eq.'+contact,limit:'1'});
     if(!contacts[0])return empty;

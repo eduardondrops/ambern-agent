@@ -84,3 +84,13 @@ test('an expired uncertain create absent from the unchanged primary calendar get
  await assert.rejects(engine.handle(input('sim'),{name:'QA'},{action:'confirm'}),/booking_uncertain/);assert.equal(writes,1);
  now+=12*60000;const reconciled=await engine.handle(input('minha consulta'),{name:'QA'},{action:'list'});assert.match(reconciled!.reply,/conferência não encontrou/);assert.match(reconciled!.reply,/nova confirmação/);assert.equal(writes,1);assert.ok(![...st.data.keys()].some(k=>k.startsWith('booking-operation:')));
 });
+test('revoking a website session before calendar dispatch clears the proposal and never creates an uncertain replay',async()=>{
+ const f=fixture(),write=f.calendar.write;
+ await f.send('Agendar consulta de dermatologia para amanhã às 15h');
+ f.calendar.write=async()=>{throw new AppError('widget_session_revoked',403);};
+ await assert.rejects(()=>f.send('confirmo'),(e:unknown)=>e instanceof AppError&&e.code==='widget_session_revoked');
+ assert.equal(f.events.size,0);assert.equal(f.writes(),0);
+ f.calendar.write=write;
+ assert.match((await f.send('confirmo'))!.reply,/Não há uma proposta/);
+ await f.send('Agendar consulta de dermatologia para amanhã às 15h');await f.send('confirmo');assert.equal(f.events.size,1);assert.equal(f.writes(),1);
+});
