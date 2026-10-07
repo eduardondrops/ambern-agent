@@ -7,7 +7,7 @@ import type {BookingReply} from './booking.ts';
 import type {CalendarStorage} from './google-calendar.ts';
 import {normalize,type ClinicConfig} from './clinic-config.ts';
 export type Patient={id:string;name:string;phone:string;insurance:boolean};
-export interface PatientRepository {patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>}
+export interface PatientRepository {identityMode?:'visitor';patient(phone:string,name?:string,insurance?:boolean):Promise<Patient|null>}
 export function normalizePhone(text:string):string|null {
  const stripped=normalize(text).replace(/^(?:(?:meu|minha|o|a)\s+)?(?:telefone|tel|celular|numero|whatsapp|whats|zap)\s*(?:e|eh)?\s*[:=]?\s*/,'')
   .replace(/^ddd\s*[:=]?\s*([1-9]\d)\s*[,;-]?\s*(?:(?:numero|telefone|celular)\s*(?:e|eh)?\s*[:=]?\s*)?/,'$1 ').trim();
@@ -89,3 +89,4 @@ export class Secretary {
   return save(result?{...result,memory:{...memory,...result.memory,name:patient.name}}:{reply:'Vamos continuar. Você quer marcar uma consulta, mudar o dia ou motivo de uma já agendada, ou cancelar?',memory:{...memory,name:patient.name}});
  }
 }
+

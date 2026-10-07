@@ -1,8 +1,10 @@
-# Ambern Agent — v0.19.1
+# Ambern Agent — v0.20.0
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Widget para sites: bolinha e chat incorporado, mesmo agente/RAG/agenda, instalação por script e configuração por clínica no painel. Sessões de visitantes isoladas, sem login administrativo ou acesso a cadastros por telefone não verificado. Guia para copiar à IA do site: [docs/WIDGET_INTEGRATION.md](docs/WIDGET_INTEGRATION.md).
 
 Playground com agrupamento durável de mensagens, transcrição de áudio e anexos privados. A revisão 0.19.1 libera envios em sequência enquanto aguarda a rede, preserva a ordem de digitação e mantém retries pelo mesmo identificador. Painel com clientes, consultas realizadas e retornos para revisão. Guia: [docs/INBOX_MEDIA_CLIENTS.md](docs/INBOX_MEDIA_CLIENTS.md).
 

@@ -1,4 +1,6 @@
 import {inboxName} from './inbox.ts';
+import {webContact} from './widget-config.ts';
+import {assertWebsiteActive} from './widget-access.ts';
 import {lorenzoDemoConfig,lorenzoProfileVersion} from './lorenzo-demo.ts';
 import {storageEntries} from './storage-entries.ts';
 import {ConversationPrivacy} from './privacy.ts';
@@ -83,7 +85,7 @@ export class GoogleCalendarConnection {
    const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox');if(outbox){outbox.notices=outbox.notices.filter(n=>!ids.includes(n.appointment_id||'')&&!operations.includes(n.id));if(outbox.notices.length)await this.ctx.storage.put('push-outbox',outbox);else await this.ctx.storage.delete('push-outbox');}
    const ns=notificationNamespace(this.env);if(ns){const r=await notificationStub(this.env,ns).fetch(new Request('https://notifications.internal/purge',{method:'POST',body:JSON.stringify({appointment_ids:ids,operation_ids:operations})}));if(!r.ok)throw new AppError('deletion_incomplete',503);}
   },
-  delivery:async contact=>{if(contact.startsWith('web-')){const ns=(this.env as any).CONVERSATION_INBOX;if(ns){const r=await ns.get(ns.idFromName(inboxName(this.env,contact))).fetch(new Request('https://inbox.internal/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);}await this.repository().purgeAttachments(contact);await this.repository().purgeProfilePhoto(contact);return;}const ns=(this.env as unknown as {WHATSAPP_CONVERSATIONS?:{getByName(name:string):{fetch(req:Request):Promise<Response>}}}).WHATSAPP_CONVERSATIONS;if(!ns)throw new AppError('deletion_incomplete',503);const r=await ns.getByName(JSON.stringify([this.env.ORGANIZATION_ID,this.env.EVOLUTION_INSTANCE,contact])).fetch(new Request('https://conversation/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);await this.repository().purgeProfilePhoto(contact);}
+  delivery:async contact=>{if(webContact(contact)){const ns=(this.env as any).CONVERSATION_INBOX;if(ns){const r=await ns.get(ns.idFromName(inboxName(this.env,contact))).fetch(new Request('https://inbox.internal/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);}await this.repository().purgeAttachments(contact);await this.repository().purgeProfilePhoto(contact);return;}const ns=(this.env as unknown as {WHATSAPP_CONVERSATIONS?:{getByName(name:string):{fetch(req:Request):Promise<Response>}}}).WHATSAPP_CONVERSATIONS;if(!ns)throw new AppError('deletion_incomplete',503);const r=await ns.getByName(JSON.stringify([this.env.ORGANIZATION_ID,this.env.EVOLUTION_INSTANCE,contact])).fetch(new Request('https://conversation/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);await this.repository().purgeProfilePhoto(contact);}
  });}
  private async appointmentAction(body:{id:string;action:'confirm'|'cancel';request_id:string;updated:number}){
   const operations=this.operations(),a=(await operations.snapshot()).appointments.find(a=>a.id===body.id);
@@ -279,11 +281,11 @@ export class GoogleCalendarConnection {
     const input=parseInput(body.input);
     const scope=JSON.stringify([this.env.ORGANIZATION_ID,this.env.AGENT_ID,this.env.GOOGLE_CALENDAR_ID]);
     const clinic=body.playground===true?this.activeClinic:undefined;
-    if(clinic&&!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(input.contact))throw new AppError('unauthorized',403);
+    if(clinic&&!webContact(input.contact))throw new AppError('unauthorized',403);
     const whatsapp=/^\d{7,16}@s\.whatsapp\.net$/.test(input.contact);
     const inbox=clinic&&Number.isInteger(body.inbox_revision);
     const controlRepo=whatsapp||inbox?new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport):undefined;
-    const checkControl=async(commit=false)=>{if(whatsapp)await controlRepo?.assertWhatsAppActive(input.contact,body.control_version);if(inbox)await controlRepo?.assertInbox(input.contact,body.inbox_revision,commit);};
+    const checkControl=async(commit=false)=>{if(input.contact.startsWith('site-')){if(!body.website||typeof body.website.id!=='string'||!Number.isInteger(body.website.revision))throw new AppError('unauthorized',403);await assertWebsiteActive(this.env,body.website);}if(whatsapp)await controlRepo?.assertWhatsAppActive(input.contact,body.control_version);if(inbox)await controlRepo?.assertInbox(input.contact,body.inbox_revision,commit);};
     const makeEngine=(ownerContact:string,patient?:Patient)=>{
      const owner=createHash('sha256').update(scope+'|'+ownerContact).digest('hex');
      return new BookingEngine(this.ctx.storage,{
@@ -302,6 +304,7 @@ export class GoogleCalendarConnection {
     if(clinic){
      const patients=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport);
      patients.patientContact=input.contact;
+     if(input.contact.startsWith('site-'))patients.identityMode='visitor';
      const provider=new ChatProvider(playgroundProviderConfig(this.env),this.transport);
      const saved=await this.ctx.storage.get<{patient?:Patient}>('secretary:'+createHash('sha256').update(scope+'|'+input.contact).digest('hex'));
      const pendingOperator=await this.ctx.storage.list?.<{id:string;done?:boolean}>({prefix:'operator-operation:'});const owned=(await this.operations().snapshot()).appointments.filter(a=>a.patient_id===saved?.patient?.id);if([...pendingOperator??[]].some(([,j])=>!j.done&&owned.some(a=>a.id===j.id)))throw new AppError('booking_uncertain',409);

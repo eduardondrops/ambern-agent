@@ -7,6 +7,8 @@ import {durableAgencyEnvironment} from './agency-runtime.ts';
 import type {CalendarNamespace,CalendarStorage} from './google-calendar.ts';
 import {SupabaseRepository} from './repository.ts';
 import {orderInboxMessages} from './inbox-order.ts';
+import {webContact} from './widget-config.ts';
+import {assertWebsiteActive,type WebsiteGuard} from './widget-access.ts';
 
 type Row={id:string;text:string;attachment:Attachment|null;transcript?:string;classification?:MediaResult['classification'];error_code?:string;status:string};
 type Pending={contact:string;first:number;last:number};
@@ -36,6 +38,11 @@ export async function inboxRoute(req:Request,env:Env):Promise<Response>{
    return new Response(r.body,{headers:{'Content-Type':a.mime,'Content-Disposition':(a.kind==='audio'?'inline':'attachment')+'; filename="anexo"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}});
   }
   if(url.pathname!=='/api/playground/inbox'||req.method!=='POST')return json({error:'not_found'},404);
+  return await enqueueWebMessage(req,env,conversation=>'web-'+sid+'-'+conversation);
+ }catch(e){return json({error:e instanceof AppError?e.code:'inbox_failed'},e instanceof AppError?e.status:503);}
+}
+// Authentication supplies this resolver; clients never supply a contact or tenant.
+export async function enqueueWebMessage(req:Request,env:Env,contactFor:(conversation:string)=>string,website?:WebsiteGuard):Promise<Response>{
   if(!req.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data;'))throw new AppError('unsupported_media_type',415);
   const limit=mediaLimit+32768,reader=req.body?.getReader(),chunks:Uint8Array[]=[];let size=0;
   if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit){await reader.cancel();throw new AppError('attachment_too_large',413);}chunks.push(value);}
@@ -43,11 +50,10 @@ export async function inboxRoute(req:Request,env:Env):Promise<Response>{
   if([...form.keys()].some(k=>!['conversation_id','request_id','message','file'].includes(k)))throw new AppError('unknown_field',400);
   const conversation=form.get('conversation_id'),request=form.get('request_id');
   if(typeof conversation!=='string'||!uuid.test(conversation)||typeof request!=='string'||!requestUUID.test(request))throw new AppError('invalid_conversation',400);
-  const contact='web-'+sid+'-'+conversation,ns=(env as unknown as {CONVERSATION_INBOX?:CalendarNamespace}).CONVERSATION_INBOX;
+  const contact=contactFor(conversation),ns=(env as unknown as {CONVERSATION_INBOX?:CalendarNamespace}).CONVERSATION_INBOX;
   if(!ns)throw new AppError('inbox_not_configured',503);
   form.delete('conversation_id');form.set('contact',contact);
-  return ns.get(ns.idFromName(inboxName(env,contact))).fetch(new Request('https://inbox.internal/enqueue',{method:'POST',body:form}));
- }catch(e){return json({error:e instanceof AppError?e.code:'inbox_failed'},e instanceof AppError?e.status:503);}
+  return ns.get(ns.idFromName(inboxName(env,contact))).fetch(new Request('https://inbox.internal/enqueue',{method:'POST',body:form,...(website?{headers:{'x-ambern-website':JSON.stringify(website)}}:{})}));
 }
 
 /** One durable timer per conversation. Receiving stays independent from generation. */
@@ -71,8 +77,9 @@ export class ConversationInbox {
  private async enqueue(req:Request){
   if(this.erased||await this.ctx.storage.get('inbox-erased'))throw new AppError('conversation_deleted',409);
   const form=await req.formData(),contact=form.get('contact'),id=form.get('request_id'),text=form.get('message')??'',file=form.get('file');
-  if(typeof contact!=='string'||!/^web-[a-f0-9-]{36}-[a-f0-9-]{36}$/i.test(contact)||typeof id!=='string'||!requestUUID.test(id)||typeof text!=='string'||text.length>4000||(!text.trim()&&!file))throw new AppError('invalid_input',400);
+  if(typeof contact!=='string'||!webContact(contact)||typeof id!=='string'||!requestUUID.test(id)||typeof text!=='string'||text.length>4000||(!text.trim()&&!file))throw new AppError('invalid_input',400);
   const pinned=await this.ctx.storage.get<string>('inbox:contact');if(pinned&&pinned!==contact)throw new AppError('request_conflict',409);
+  if(contact.startsWith('site-')){let guard:WebsiteGuard;try{guard=JSON.parse(req.headers.get('x-ambern-website')||'');}catch{throw new AppError('unauthorized',403);}if(typeof guard.id!=='string'||!Number.isInteger(guard.revision))throw new AppError('unauthorized',403);await assertWebsiteActive(this.env,guard);const old=await this.ctx.storage.get<WebsiteGuard>('inbox:website');if(old&&(old.id!==guard.id||old.revision!==guard.revision))throw new AppError('widget_session_revoked',403);await this.ctx.storage.put('inbox:website',guard);}
   await this.ctx.storage.put('inbox:contact',contact);
   const minute=Math.floor(Date.now()/60000),quota=await this.ctx.storage.get<{minute:number;count:number}>('inbox:quota');
   if(quota?.minute===minute&&quota.count>=40)throw new AppError('rate_limited',429);
@@ -105,6 +112,7 @@ export class ConversationInbox {
    batch.revision??=taken.revision;await this.ctx.storage.put('inbox:active',batch);repo.inboxRevision=batch.revision;
    let run:string|undefined,code:string|undefined,handoff:MediaResult|undefined;
    try{
+    if(pending.contact.startsWith('site-')){const guard=await this.ctx.storage.get<WebsiteGuard>('inbox:website');if(!guard)throw new AppError('widget_session_revoked',403);repo.inboxWebsite=guard;const check=()=>assertWebsiteActive(this.env,guard),begin=repo.begin.bind(repo),finish=repo.finish.bind(repo);repo.begin=async input=>{await check();return begin(input);};repo.finish=async(...args)=>{await check();return finish(...args);};await check();}
     if(!taken.ai_enabled){for(const row of taken.rows)await repo.patchInbox(row.id,{status:'done'});await this.ctx.storage.delete('inbox:active');return;}
     for(const row of taken.rows){
      if(!row.attachment)continue;

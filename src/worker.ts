@@ -1,4 +1,5 @@
 import {inboxRoute} from './inbox.ts';
+import {widgetRoute,widgetAdminRoute} from './widget.ts';
 import {captureWhatsAppProfile} from './clients.ts';
 export {ConversationInbox} from './inbox.ts';
 import {uiAsset} from './ui-design.ts';
@@ -52,7 +53,7 @@ export function configuredServices(env: Env,playground=false) {
   const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
   services.repo.playgroundSecretary=playground&&env.ENABLE_PLAYGROUND_SECRETARY==='true';
   if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory,controlVersion,history)=>{
-   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input:{request_id:input.request_id,contact:input.contact,message:input.message},memory,playground:services.repo.playgroundSecretary,control_version:controlVersion,history,...(services.repo.inboxRevision===undefined?{}:{inbox_revision:services.repo.inboxRevision})})}));
+   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input:{request_id:input.request_id,contact:input.contact,message:input.message},memory,playground:services.repo.playgroundSecretary,control_version:controlVersion,history,...(services.repo.inboxRevision===undefined?{}:{inbox_revision:services.repo.inboxRevision}),...(services.repo.inboxWebsite?{website:services.repo.inboxWebsite}:{})})}));
    const data=await r.json() as any;if(!r.ok)throw new AppError(data.error??'calendar_failed',r.status);return data;
   };
   return services;
@@ -100,8 +101,9 @@ export default {
     const path = new URL(request.url).pathname;
     const clean=new Headers(request.headers);clean.delete('x-ambern-context');request=new Request(request,{headers:clean});
     const rootEnv=env;
+    if(path.startsWith('/widget/')||path.startsWith('/api/widget/'))return widgetRoute(request,rootEnv);
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.19.1'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.20.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
@@ -115,6 +117,7 @@ export default {
       }
       if(env.AMBERN_AGENCY_STATUS==='draft'&&['/api/playground/messages','/api/agent/test'].includes(path))return Response.json({error:'agency_not_active'},{status:409});
       if(path==='/api/playground/inbox'||/^\/api\/(?:playground|panel)\/attachments\//.test(path))return inboxRoute(request,env);
+      if(path==='/api/panel/widget')return widgetAdminRoute(request,env);
       if(path.startsWith('/api/panel/'))return panelRoute(request,env);
       const panel=request.method==='GET'?panelAsset(path):null;if(panel)return panel;
       if(path.startsWith('/api/notifications/'))return notificationsRoute(request,env);

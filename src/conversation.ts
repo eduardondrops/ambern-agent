@@ -376,6 +376,7 @@ export class ConversationalSecretary {
   if(plan.intent==='thanks')return say(s.task||booking?.draft?'Por nada! Podemos continuar quando você quiser.':'Por nada! Estou por aqui se precisar.','thanks');
   if(info){await persist();return say(info+(s.task&&!s.patient?' '+this.nextIntake(s.intake):''),'info');}
   if(!s.patient){
+   if(this.patients.identityMode==='visitor'&&s.task&&s.task!=='book')return save({reply:'Posso ajustar consultas marcadas nesta conversa. Para localizar uma consulta feita por outro canal ou dispositivo, a equipe precisa conferir sua identidade. Vou encaminhar seu pedido para ela.',state:'handoff'});
    if(s.candidate){
     if(plan.intent==='confirm'){s.patient=s.candidate;s.intake.insurance??=s.patient.insurance;delete s.candidate;}
     else if(plan.intent==='reject'){delete s.candidate;s.intake={};return say('Tudo bem. Qual telefone devemos usar para localizar o seu cadastro?','phone');}
@@ -388,7 +389,7 @@ export class ConversationalSecretary {
    if(!s.patient){
     if(!s.task&&plan.intent!=='answer')return say('Posso ajudar com a agenda do consultório. O que você precisa?','clarify');
     s.task??='book';
-    if(!s.intake.phone)return say('Qual é seu telefone com DDD? Vou usá-lo para localizar seu cadastro.','phone');
+    if(!s.intake.phone)return say(this.patients.identityMode==='visitor'?'Qual é seu telefone com DDD para o cadastro da consulta?':'Qual é seu telefone com DDD? Vou usá-lo para localizar seu cadastro.','phone');
     if(!s.intake.name)return say('Como você se chama?','name');
     const payment=this.paymentQuestion(s);if(payment){s.pending='insurance-name';return save({reply:payment},this.paymentRejected(s));}delete s.pending;
     if(s.intake.insurance===undefined)s.intake.insurance=false;

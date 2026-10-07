@@ -4,7 +4,7 @@ import type {Appointment} from './booking.ts';
 import type {CalendarStorage} from './google-calendar.ts';
 import type {Patient} from './secretary.ts';
 export type ChangeKind='create'|'move'|'reason'|'cancel';
-export type OperationalAppointment=Appointment & {owner:string;patient_id:string;contact:string;calendar_id:string;channel:'playground'|'whatsapp';status:'booked'|'cancelled'|'external_change';presence:'awaiting'|'confirmed';reminder_at:number;reminder_status:'scheduled'|'simulated'|'sent'|'skipped'|'cancelled'|'failed'|'uncertain';updated:number;last_error?:string;message_id?:string};
+export type OperationalAppointment=Appointment & {owner:string;patient_id:string;contact:string;calendar_id:string;channel:'playground'|'whatsapp'|'website';status:'booked'|'cancelled'|'external_change';presence:'awaiting'|'confirmed';reminder_at:number;reminder_status:'scheduled'|'simulated'|'sent'|'skipped'|'cancelled'|'failed'|'uncertain';updated:number;last_error?:string;message_id?:string};
 export type OperationalEvent={id:string;kind:ChangeKind;appointment:OperationalAppointment;previous_start?:string;at:number};
 type Data={appointments:OperationalAppointment[];outbox:OperationalEvent[];seen:string[];next:number};
 export interface OperationsPort {
@@ -24,7 +24,7 @@ export class OperationsService {
   const d=await this.data();if(d.seen.includes(a.operation))return;
   if(d.appointments.length>=1000&&!d.appointments.some(x=>x.id===a.id))throw new AppError('operations_capacity',503);
   const old=d.appointments.find(x=>x.id===a.id),now=this.now(),sameTime=old&&Date.parse(old.start)===Date.parse(a.start);
-  const item:OperationalAppointment={...a,owner:meta.owner,patient_id:meta.patient.id,contact:meta.contact,calendar_id:meta.calendar_id,channel:meta.contact.startsWith('web-')?'playground':'whatsapp',status:kind==='cancel'?'cancelled':'booked',presence:kind==='reason'&&old?old.presence:'awaiting',reminder_at:Date.parse(a.start)-86400000,reminder_status:kind==='cancel'?'cancelled':!this.remindersEnabled?'skipped':kind==='reason'&&sameTime?old.reminder_status:Date.parse(a.start)-86400000>now?'scheduled':'skipped',updated:now};
+  const item:OperationalAppointment={...a,owner:meta.owner,patient_id:meta.patient.id,contact:meta.contact,calendar_id:meta.calendar_id,channel:meta.contact.startsWith('site-')?'website':meta.contact.startsWith('web-')?'playground':'whatsapp',status:kind==='cancel'?'cancelled':'booked',presence:kind==='reason'&&old?old.presence:'awaiting',reminder_at:Date.parse(a.start)-86400000,reminder_status:kind==='cancel'?'cancelled':!this.remindersEnabled||meta.contact.startsWith('site-')?'skipped':kind==='reason'&&sameTime?old.reminder_status:Date.parse(a.start)-86400000>now?'scheduled':'skipped',updated:now};
   d.appointments=[...d.appointments.filter(x=>x.id!==a.id),item];d.seen=[...d.seen,a.operation].slice(-5000);
   d.outbox.push({id:a.operation,kind,appointment:structuredClone(item),previous_start:previous?.start,at:now});d.next=now;
   await this.save(d);

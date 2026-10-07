@@ -156,7 +156,7 @@ export class BookingEngine {
     if(!this.calendar.remove)throw new AppError('booking_cancel_unavailable',503);
     state.operation=p;await this.storage.put(key,state);await this.storage.put('booking-operation:'+owner,p);
     try{await this.calendar.remove(p.target.id,p.draft.base!.etag,p.target.professional);}
-    catch(e){if(e instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_rejected','calendar_event_not_found','calendar_reconnect_required','calendar_api_disabled','inbox_superseded','conversation_interrupted'].includes(e.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.delete('booking-operation:'+owner);await this.storage.put(key,state);}throw e;}
+    catch(e){if(e instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_rejected','calendar_event_not_found','calendar_reconnect_required','calendar_api_disabled','inbox_superseded','conversation_interrupted','widget_session_revoked'].includes(e.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.delete('booking-operation:'+owner);await this.storage.put(key,state);}throw e;}
     await this.calendar.changed?.('cancel',p.target,p.draft.base);
     state.appointments=(state.appointments??[]).filter(a=>a.id!==p.target.id);delete state.appointment;delete state.operation;delete state.proposal;delete state.draft;delete state.options;clearJournal=true;
     return save('Consulta cancelada: '+describe(p.target)+'.');
@@ -167,7 +167,7 @@ export class BookingEngine {
    state.operation=p;await this.storage.put(key,state);if(clinic)await this.storage.put('booking-operation:'+owner,p);
    try{return await complete(p,await this.calendar.write(p.target,owner,p.draft.kind==='create',p.draft.base?.etag));}
    catch(error){
-    if(error instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_scope_required','calendar_write_rejected','calendar_event_not_found','calendar_reconnect_required','calendar_api_disabled','inbox_superseded','conversation_interrupted'].includes(error.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.put(key,state);if(clinic)await this.storage.delete('booking-operation:'+owner);}
+    if(error instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_scope_required','calendar_write_rejected','calendar_event_not_found','calendar_reconnect_required','calendar_api_disabled','inbox_superseded','conversation_interrupted','widget_session_revoked'].includes(error.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.put(key,state);if(clinic)await this.storage.delete('booking-operation:'+owner);}
     throw error;
    }
   }

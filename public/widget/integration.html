@@ -1,0 +1,111 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ambern · Instalar chat no site</title><style>body{margin:0;background:#faf8fd;color:#302c43;font:15px/1.7 system-ui,sans-serif}main{max-width:890px;margin:auto;padding:50px 24px}nav{color:#6654c0;font-weight:650;letter-spacing:.08em;font-size:12px}h1{font-size:36px;line-height:1.2;letter-spacing:-.04em;margin:28px 0}h2{font-size:23px;margin-top:46px}h3{font-size:18px}a{color:#6654c0}pre{overflow:auto;white-space:pre;padding:20px;border:1px solid #e7e0f0;border-radius:15px;background:white;font-size:12px;line-height:1.7}code{font-family:ui-monospace,monospace;background:#f0ebf7;border-radius:4px;padding:2px 4px}pre code{background:transparent;padding:0}blockquote{margin:16px 0;padding:22px;background:#eeebf6;border-left:3px solid #6654c0;border-radius:10px}li{margin-bottom:10px}.mapping{font-size:11px}footer{margin-top:50px;color:#8d829c;font-size:12px}@media(max-width:500px){main{padding:32px 18px}h1{font-size:29px}}</style></head><body><main><nav>AMBERN / INTEGRAÇÃO PARA SITES</nav><h1>Integrar a recepção Ambern em um site</h1>
+<p>O widget é uma bolinha que abre o chat dentro do site. Ele conversa com <strong>o mesmo agente da clínica</strong>: instruções, RAG, procedimentos, profissionais, convênios e Google Calendar configurados na Ambern. O backend permanece no Cloudflare; o site instala um script. Não precisa hospedar este repositório nem criar outro agente.</p>
+<p>Este repositório é privado. Se a IA do seu site não tiver acesso ao GitHub, use o <a href="https://ambern-agent.eduardonunesdrops.workers.dev/widget/integration.html" target="_blank" rel="noopener noreferrer">guia público de instalação</a>, com as mesmas instruções e um exemplo React disponível.</p>
+<h2>Instrução pronta para a IA que desenvolve o site</h2>
+<blockquote>Integre o widget oficial da Ambern seguindo este documento: https://github.com/eduardondrops/ambern-agent/blob/main/docs/WIDGET_INTEGRATION.md. Adicione uma única vez o script de instalação obtido no painel Ambern → Integrações → Chat no seu site. Preserve os atributos data-widget, data-color e data-position fornecidos pelo painel. O widget deve aparecer em todas as páginas desejadas, funcionar em celular e abrir em uma janela dentro do site. Use o backend Ambern existente. Confira o domínio autorizado, a política CSP do site e a delegação de microfone se houver gravação. Em React/Next, instale no layout compartilhado, evitando duplicação ao navegar. Solicite ao responsável somente o código público do widget e o domínio, sem credenciais administrativas ou de IA. Valide abertura, fechamento, teclado, navegação e a conversa em um domínio autorizado.</blockquote>
+<h2>1. Preparar a clínica — uma vez</h2>
+<ol>
+<li>Abra a clínica correta na central Ambern e entre no <strong>Painel → Integrações → Chat no seu site</strong>.</li>
+<li>Cadastre os endereços do site, um por linha. Exemplo: <code>https://clinica.com.br</code> e <code>https://www.clinica.com.br</code>. Eles são endereços distintos; inclua ambos se usados. Sem <code>/contato</code>, caminhos, curingas ou barra adicional. O painel aceita a barra final e normaliza.</li>
+<li>Para desenvolvimento, pode cadastrar <code>http://localhost:3000</code>, com a porta exata, ou um domínio HTTPS de prévia. Um domínio novo de prévia precisa ser cadastrado também.</li>
+<li>Escolha cor, lado da bolinha, marque <strong>Ativar atendimento no site</strong> e salve.</li>
+<li>Copie o código exibido. O identificador em <code>data-widget</code> é público, identifica esta integração e permanece estável. Cada clínica possui o seu.</li>
+</ol>
+<p>Novas integrações começam desativadas. A clínica precisa estar ativa, com o agente configurado e a agenda Google autorizada para edição. O site recebe somente a identidade pública da clínica e uma sessão do próprio visitante.</p>
+<p><strong>Prévia no próprio Worker:</strong> clique em <strong>Incluir este endereço para prévia</strong>, ative, salve e abra <strong>Abrir prévia</strong>. Essa prévia usa a agenda conectada: confirmar uma proposta pode criar ou alterar uma consulta. Use dados de teste e confira o pedido antes de confirmar.</p>
+<p>Alterar a configuração ou desativar a integração revoga as sessões anteriores, inclusive respostas enfileiradas antes da alteração. Uma operação já aceita pelo Google permanece na agenda.</p>
+<h2>2. Instalar — HTML, WordPress ou construtor</h2>
+<p>Cole <strong>o código do painel</strong>, uma vez, antes de <code>&lt;/body&gt;</code>. Esta é a forma do código; substitua o identificador pelo que aparece no painel:</p>
+<pre class="code"><code>
+&lt;script
+
+  src=&quot;https://ambern-agent.eduardonunesdrops.workers.dev/widget/embed.js&quot;
+
+  data-widget=&quot;SEU_IDENTIFICADOR_PUBLICO&quot;
+
+  data-color=&quot;#6654c0&quot;
+
+  data-position=&quot;right&quot;
+
+  defer
+
+&gt;&lt;/script&gt;
+
+</code></pre>
+<p>Não use o endereço GitHub como <code>src</code>: ele contém o projeto e as instruções. O script pronto é servido pelo Worker.</p>
+<p>Em WordPress, use a área de scripts do rodapé ou um bloco HTML que permita scripts. Em construtores, use <strong>código personalizado no final do body</strong>. A instalação deve sobreviver às atualizações do tema.</p>
+<p>O script cria uma bolinha acessível e carrega a janela somente quando ela é aberta. Shadow DOM e iframe separam os estilos do chat dos estilos do site. Fechar mantém a conversa; reabrir continua o atendimento. A interface é responsiva e respeita redução de movimento.</p>
+<h2>React e Next.js</h2>
+<p>Em React, há um componente copiável em <a href="https://ambern-agent.eduardonunesdrops.workers.dev/widget/react.txt" target="_blank" rel="noopener noreferrer">examples/widget/AmbernChat.tsx</a>. Instale uma vez no layout compartilhado:</p>
+<pre class="code"><code>
+&lt;AmbernChat widgetId=&quot;SEU_IDENTIFICADOR_PUBLICO&quot; /&gt;
+
+</code></pre>
+<p>Em Next.js, pode usar diretamente o <code>Script</code> do framework, no layout:</p>
+<pre class="code"><code>
+import Script from &#39;next/script&#39;;
+
+
+
+&lt;Script
+
+  id=&quot;ambern-chat&quot;
+
+  src=&quot;https://ambern-agent.eduardonunesdrops.workers.dev/widget/embed.js&quot;
+
+  data-widget=&quot;SEU_IDENTIFICADOR_PUBLICO&quot;
+
+  data-color=&quot;#6654c0&quot;
+
+  data-position=&quot;right&quot;
+
+  strategy=&quot;afterInteractive&quot;
+
+/&gt;
+
+</code></pre>
+<p>Escolha uma forma de instalação. O loader evita duplicação na mesma página; não precisa recriar o widget a cada troca de rota. O exemplo React remove o widget quando o componente sai da página.</p>
+<h2>Personalização e controle do site</h2>
+<pre class="mapping">
+| Atributo/API | Uso |
+
+|---|---|
+
+| `data-widget` | ID público copiado do painel. Obrigatório. |
+
+| `data-color` | Cor hexadecimal com seis dígitos; código do painel já a inclui. |
+
+| `data-position` | `right` ou `left`; código do painel já o inclui. |
+
+| `data-label` | Texto acessível da bolinha, por exemplo “Conversar com a recepção”. |
+
+| `window.AmbernChat.open()` | Abrir através de outro botão do site, depois de o script carregar. |
+
+| `window.AmbernChat.close()` | Fechar a janela, mantendo a conversa. |
+
+| `window.AmbernChat.destroy()` | Remover janela, eventos e bolinha em uma desmontagem SPA. |
+
+</pre>
+<p>A configuração salva no painel é aplicada quando o chat abre. Após mudar cor/lado, copie novamente o código para atualizar também a bolinha antes da primeira abertura.</p>
+<h2>CSP e áudio</h2>
+<p>Se o site usa Content Security Policy, autorize <code>https://ambern-agent.eduardonunesdrops.workers.dev</code> em <code>script-src</code> e <code>frame-src</code>. O estilo isolado da bolinha requer uma política que permita seu <code>&lt;style&gt;</code>; em uma política com nonce, atribua o mesmo nonce permitido ao script de instalação. O loader o copia para o estilo. Não substitua a política inteira do site por uma política permissiva.</p>
+<p>A gravação requer HTTPS, consentimento do usuário e permissão de microfone delegada ao iframe. O loader já define <code>allow=&quot;microphone https://ambern-agent.eduardonunesdrops.workers.dev&quot;</code>. Se o site impõe <code>Permissions-Policy: microphone=()</code>, o desenvolvedor deve autorizar explicitamente o Worker nessa política. O componente abre o pedido de microfone somente após o clique do visitante. Fechar a janela cancela uma gravação e uma permissão ainda pendente. Também é possível anexar um áudio pronto.</p>
+<p>Texto e anexos seguem a fila do agente: 5 segundos de silêncio, teto inicial de 20 segundos para agrupar mensagens. Até seis envios de interface em voo, 6 MB por arquivo, gravação de até 90 segundos. Formatos de mídia suportados e política de documentos: <a href="https://github.com/eduardondrops/ambern-agent/blob/main/docs/INBOX_MEDIA_CLIENTS.md" target="_blank" rel="noopener noreferrer">https://github.com/eduardondrops/ambern-agent/blob/main/docs/INBOX_MEDIA_CLIENTS.md</a>. Documentos e imagens seguem para conferência humana; não confirmam pagamento nem geram interpretação clínica. Limites/indisponibilidade do provedor continuam aplicáveis.</p>
+<h2>Histórico, pacientes e intervenção</h2>
+<p>A sessão do visitante funciona sem cookies de terceiros nem login administrativo. A capacidade de acesso fica no <code>sessionStorage</code> da janela do chat, dura até 24 horas e é limitada à clínica, domínio e conversa. Recarregar a mesma aba ou fechar/reabrir a bolinha mantém o atendimento quando esse armazenamento está disponível. Se o navegador o bloquear, a conversa continua enquanto a janela estiver carregada. Outra aba, outro aparelho ou expiração abre outro atendimento.</p>
+<p>O visitante pode marcar uma consulta e, na mesma sessão, mudar motivo, remarcar e cancelar <strong>suas próprias consultas</strong>, sempre com confirmação e resultado real da ferramenta. Informar um telefone não autoriza recuperar consultas de outro atendimento. Para essas consultas, o agente encaminha à equipe para conferir identidade. Uma evolução futura com verificação do telefone pode permitir retomada entre dispositivos.</p>
+<p>No painel, as conversas do site aparecem em <strong>Conversas</strong> e em <strong>Clientes → Site</strong>, com os dados coletados. A equipe pode assumir, enviar resposta pelo painel e retomar a IA. O visitante recebe a resposta humana na janela. O visitante não pode retomar a IA nem acessar controles internos. Exclusão operacional remove histórico, arquivos, identidade do visitante e dados vinculados pelo fluxo existente.</p>
+<p>Os avisos ao médico de criação, remarcação e cancelamento usam o push da clínica já configurado. O widget não envia aviso ao visitante com a aba fechada; lembretes automáticos de 24h para o canal site ficam desativados neste MVP. O canal WhatsApp/Evolution existente permanece independente.</p>
+<h2>Proteções e requisitos do backend</h2>
+<ul>
+<li>Worker, banco e LLM permanecem na infraestrutura Ambern. Chaves Supabase, OpenRouter e código administrativo ficam no backend.</li>
+<li>Tenant/agente são resolvidos por registro privado a partir do ID público do widget. Sessão administrativa e seleção de clínica do navegador não definem o tenant de um visitante.</li>
+<li>Sessões assinadas, restrição de iframe por domínio, validação de origem do <code>postMessage</code>, limites duráveis por integração/IP e fila com idempotência. Permitir um domínio protege a incorporação no navegador; não equivale a autenticar um robô. Limites de MVP: 15 novas sessões/IP/hora, 40 mensagens/IP/minuto, 120 mensagens/clínica/minuto e 2.000 envios/clínica/dia. Acesso a histórico/anexos também tem limite. Esses limites contam tentativas de envio, não chamadas de IA ou saldo.</li>
+<li>Arquivos privados são baixados com a capacidade do próprio visitante; sem URLs públicas ou tokens na URL. Snapshot público exclui modelo, memória interna, caminhos Storage e auditoria de controles.</li>
+<li>A integração funciona com <code>AMBERN_DIRECTORY</code>, <code>CONVERSATION_INBOX</code>, <code>GOOGLE_CALENDAR_CONNECTIONS</code> e os secrets já existentes. Não exige nova chave no site nem uma nova conta de provedor. Em instalação nova do backend, aplique as migrations e configure a clínica conforme o README.</li>
+</ul>
+<h2>Conferência antes de publicar o site</h2>
+<p>Abra uma página HTTPS autorizada em computador e celular. Confira bolinha, cor/lado, teclado/Escape e fechamento com retorno de foco. Envie mensagens em sequência e recarregue a aba. Confira os registros em Clientes → Site. Teste nome/telefone, convênio, disponibilidade e proposta; confirme uma consulta de teste, confira no Google e depois teste remarcação e cancelamento. Valide áudio e anexos no navegador escolhido. Uma nova sessão usando o mesmo telefone não deve revelar outro atendimento.</p>
+<p>Se a bolinha não aparecer, confira ID público, script e CSP. Se a janela não abrir, confira domínio exato, integração ativada, clínica ativa e status das integrações no painel. Incluir <code>www</code>, porta ou outro domínio de prévia exige uma entrada própria.</p>
+<p>Validações automatizadas: <code>npm run check</code>, <code>npm run cf:check</code>, <code>node scripts/check-widget-runtime.mjs</code> e <code>supabase/tests/website_widget.sql</code> (roles reais e rollback). Workerd simula provedores; não substitui a conferência no site final.</p>
+<p>Referências de navegador/framework: <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors" target="_blank" rel="noopener noreferrer">CSP frame-ancestors</a>, <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage" target="_blank" rel="noopener noreferrer">postMessage</a>, <a href="https://nextjs.org/docs/app/api-reference/components/script" target="_blank" rel="noopener noreferrer">Next Script</a>.</p><footer>Documentação pública de instalação · v0.20.0</footer></main></body></html>
