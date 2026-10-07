@@ -5,6 +5,7 @@ import {Script} from 'node:vm';
 import {ConversationInbox,batchDeadline,groupedText,inboxRoute} from '../src/inbox.ts';
 import {attachmentInfo,analyzeMedia,attachmentHandoff} from '../src/media.ts';
 import {profilePhotoURL} from '../src/clients.ts';
+import {orderInboxMessages} from '../src/inbox-order.ts';
 import {SupabaseRepository} from '../src/repository.ts';
 import {playgroundAsset} from '../src/playground-ui.ts';
 import {panelAsset} from '../src/panel-ui.ts';
@@ -44,6 +45,11 @@ function fixture(){
 test('quiet deadline has a five-second window and a twenty-second ceiling',()=>{
  assert.equal(batchDeadline(0,2000),7000);assert.equal(batchDeadline(0,19000),20000);
  assert.equal(groupedText([{text:'Oi'},{text:'quero marcar',transcript:'na terça'}]),'Oi\nquero marcar\nna terça');
+});
+test('parallel delivery preserves UUIDv7 typing order within a batch, including corrections and legacy input',async()=>{
+ const first='0199926f-1100-7000-8000-000000000001',last='0199926f-1100-7001-8000-000000000002';
+ const legacy={id:randomUUID(),text:'Mensagem legada'},rows=[{id:last,text:'Na verdade quero sexta'},legacy,{id:first,text:'Quero terça'}];assert.deepEqual(orderInboxMessages(rows).map(r=>r.text),['Quero terça','Mensagem legada','Na verdade quero sexta']);assert.equal(rows[0]!.id,last);
+ const f=fixture(),originalFetch=globalThis.fetch;globalThis.fetch=f.transport;try{await f.enqueue('Na verdade quero sexta',last);await f.enqueue('Quero terça',first);await f.flush();assert.equal(f.begins[0],'Quero terça\nNa verdade quero sexta');}finally{globalThis.fetch=originalFetch;}
 });
 test('durable originals are grouped once, replays cannot duplicate and purge cancels timers',async()=>{
  const f=fixture(),originalFetch=globalThis.fetch;globalThis.fetch=f.transport;

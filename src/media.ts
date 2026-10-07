@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {AppError} from './core.ts';
+import {providerErrorCode} from './provider-errors.ts';
 import type {Env} from './worker.ts';
 
 export const mediaBucket='patient-attachments';
@@ -49,9 +50,11 @@ export async function analyzeMedia(attachment:Attachment,bytes:Uint8Array,env:En
  for(const model of ['google/gemma-4-31b-it:free','google/gemma-4-26b-a4b-it:free']){
   try{
    const r=await transport('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.OPENROUTER_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model,messages:[{role:'user',content}],response_format:{type:'json_object'},max_tokens:180,...(attachment.mime==='application/pdf'?{plugins:[{id:'file-parser',pdf:{engine:'cloudflare-ai'}}]}:{})}),signal:AbortSignal.timeout(20000)});
-   if([401,402,403,429].includes(r.status))return {classification:'unknown',error:'media_unavailable'};
+   if([401,402,403,429].includes(r.status)){const data=await r.json().catch(()=>null) as any;return {classification:'unknown',error:providerErrorCode(r.status,data?.error?.metadata)};}
    if(!r.ok)continue;
-   const out=await r.json() as any,value=JSON.parse(out?.choices?.[0]?.message?.content);
+   const out=await r.json() as any;
+   if([401,402,403,429].includes(out?.error?.code))return {classification:'unknown',error:providerErrorCode(out.error.code,out.error.metadata)};
+   const value=JSON.parse(out?.choices?.[0]?.message?.content);
    if(['receipt','medical','administrative','unknown'].includes(value.category)&&typeof value.confidence==='number'&&value.confidence>=0&&value.confidence<=1)return {classification:value.confidence>=0.75?value.category:'unknown'};
   }catch{ /* One peer attempt, then safe human routing. */ }
  }
