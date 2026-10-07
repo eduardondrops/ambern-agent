@@ -73,3 +73,14 @@ test('notification hook runs only after confirmed creation and is replay safe',a
  const g=fixture();g.calendar.confirmed=async()=>{throw Error('must not notify unavailable slot');};
  await g.send('Agendar consulta dermatológica para amanhã às 15h');g.setBlocked();await g.send('confirmo');assert.equal(g.writes(),0);
 });
+
+test('an expired uncertain create absent from the unchanged primary calendar gets a fresh proposal, never another write',async()=>{
+ const {clinicConfig}=await import('../src/clinic-config.ts');
+ const st=new Store(),clinic=clinicConfig(undefined,'calendar');let now=Date.parse('2026-10-01T10:00:00-03:00'),writes=0;
+ const calendar:BookingCalendar={async ready(){},async get(){return null;},async occupied(){return [];},async write(){writes++;throw new AppError('booking_uncertain',503);}};
+ const engine=new BookingEngine(st,calendar,JSON.stringify(['org','agent','calendar']),()=>now,{clinic,ownerContact:'patient-qa'}),contact='web-'+randomUUID()+'-'+randomUUID();
+ const input=(message:string)=>({request_id:randomUUID(),contact,message});
+ const proposal=await engine.handle(input('agendar'),{name:'QA'},{action:'create',service:'Dermatologia',day:'2026-10-02',time:'15:00',professional:clinic.professionals[0]!.id});assert.match(proposal!.reply,/Posso confirmar/);
+ await assert.rejects(engine.handle(input('sim'),{name:'QA'},{action:'confirm'}),/booking_uncertain/);assert.equal(writes,1);
+ now+=12*60000;const reconciled=await engine.handle(input('minha consulta'),{name:'QA'},{action:'list'});assert.match(reconciled!.reply,/conferência não encontrou/);assert.match(reconciled!.reply,/nova confirmação/);assert.equal(writes,1);assert.ok(![...st.data.keys()].some(k=>k.startsWith('booking-operation:')));
+});

@@ -300,3 +300,8 @@ Cada envio do agente pela Evolution aguarda pelo menos 5 segundos após a respos
 
 Responder pelo WhatsApp da clínica pausa imediatamente a conversa no Supabase, inclusive durante uma execução da IA. Uma resposta antiga não pode reativar a conversa nem substituir sua memória. O painel identifica a intervenção e oferece **Retomar IA**; os 5 segundos de espera e o filtro de ecos continuam ativos. Agenda WhatsApp revalida controle antes das mutações. Detalhes e teste físico: [docs/WHATSAPP_HANDOFF.md](docs/WHATSAPP_HANDOFF.md).
 
+
+
+## Entrada multimodal e base de clientes (v0.19.0)
+
+O playground agrupa mensagens por uma pausa de 5 segundos (teto inicial de 20 segundos), recebe áudio, imagens e documentos e mantém originais separados. Áudio usa o binding Workers AI; documentos de pacientes são privados e encaminhados à equipe, sem interpretação clínica ou entrada no RAG. O painel inclui a base de clientes, indicadores e retorno revisado pelo operador após atendimento registrado. Consulte [INBOX_MEDIA_CLIENTS.md](docs/INBOX_MEDIA_CLIENTS.md).

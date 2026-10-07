@@ -103,6 +103,16 @@ export class BookingEngine {
    await this.calendar.ready();const actual=await get(state.operation.target);
    if(state.operation.draft.kind==='cancel'&&!actual){await this.calendar.changed?.('cancel',state.operation.target,state.operation.draft.base);const id=state.operation.target.id;state.appointments=(state.appointments??[]).filter(a=>a.id!==id);delete state.operation;delete state.proposal;delete state.draft;delete state.options;delete state.appointment;clearJournal=true;return save('Cancelamento confirmado na agenda.');}
    if(actual&&actual.operation===state.operation.id)return complete(state.operation,actual);
+   // An old failed CREATE can be released only after a successful read finds no
+   // event in the unchanged primary calendar. Revalidate; require new consent.
+   let primary:string|undefined;try{primary=JSON.parse(this.scope)[2];}catch{ /* Legacy scope cannot prove the calendar identity. */ }
+   const targetCalendar=clinic?.professionals.find(p=>p.id===state.operation!.target.professional)?.calendar_id;
+   if(clinic&&!actual&&state.operation.draft.kind==='create'&&this.now()>state.operation.expires+minute&&primary&&(targetCalendar===primary||!state.operation.target.professional)){
+    state.draft=state.operation.draft;delete state.operation;delete state.proposal;clearJournal=true;
+    await save('A conferência não encontrou a reserva anterior. Nenhuma consulta foi confirmada.');
+    const fresh=await this.handle({...input,request_id:randomUUID()},memory,{action:'update'});
+    if(fresh){const result={...fresh,reply:'A conferência não encontrou a reserva anterior. Consultei a agenda novamente; é necessária uma nova confirmação. '+fresh.reply};await this.storage.put(replayKey,{message:input.message,result});return result;}
+   }
    return save('Existe uma alteração com resultado incerto. Não vou repetir nem criar outro evento. Solicite atendimento humano para conferir a agenda.');
   }
   if(clinic&&/^(minhas consultas|minha consulta|ver consultas|ver consulta)$/.test(text)){
@@ -146,7 +156,7 @@ export class BookingEngine {
     if(!this.calendar.remove)throw new AppError('booking_cancel_unavailable',503);
     state.operation=p;await this.storage.put(key,state);await this.storage.put('booking-operation:'+owner,p);
     try{await this.calendar.remove(p.target.id,p.draft.base!.etag,p.target.professional);}
-    catch(e){if(e instanceof AppError&&['booking_conflict','calendar_permission_denied','conversation_interrupted'].includes(e.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.delete('booking-operation:'+owner);await this.storage.put(key,state);}throw e;}
+    catch(e){if(e instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_rejected','calendar_event_not_found','calendar_reconnect_required','calendar_api_disabled','inbox_superseded','conversation_interrupted'].includes(e.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.delete('booking-operation:'+owner);await this.storage.put(key,state);}throw e;}
     await this.calendar.changed?.('cancel',p.target,p.draft.base);
     state.appointments=(state.appointments??[]).filter(a=>a.id!==p.target.id);delete state.appointment;delete state.operation;delete state.proposal;delete state.draft;delete state.options;clearJournal=true;
     return save('Consulta cancelada: '+describe(p.target)+'.');
@@ -157,7 +167,7 @@ export class BookingEngine {
    state.operation=p;await this.storage.put(key,state);if(clinic)await this.storage.put('booking-operation:'+owner,p);
    try{return await complete(p,await this.calendar.write(p.target,owner,p.draft.kind==='create',p.draft.base?.etag));}
    catch(error){
-    if(error instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_scope_required','conversation_interrupted'].includes(error.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.put(key,state);if(clinic)await this.storage.delete('booking-operation:'+owner);}
+    if(error instanceof AppError&&['booking_conflict','calendar_permission_denied','calendar_write_scope_required','calendar_write_rejected','calendar_event_not_found','calendar_reconnect_required','calendar_api_disabled','inbox_superseded','conversation_interrupted'].includes(error.code)){delete state.operation;delete state.proposal;delete state.draft;delete state.options;await this.storage.put(key,state);if(clinic)await this.storage.delete('booking-operation:'+owner);}
     throw error;
    }
   }
@@ -261,3 +271,4 @@ export class BookingEngine {
   return save(clinic?(d.kind==='create'?'Posso marcar para '+d.name+': ':d.kind==='reason'?'Vamos alterar apenas o motivo, de '+d.base!.service+' para ': 'Vamos mudar de '+label(d.base!)+' para ')+describe(target)+'. Posso confirmar?':detail+': '+describe(target)+'. Agenda de demonstração. Responda “confirmo” para executar ou “não” para descartar. Proposta válida por 10 minutos.');
  }
 }
+

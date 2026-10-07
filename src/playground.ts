@@ -2,7 +2,7 @@ import {createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {AppError,parseInput,respond} from './core.ts';
 import type {Provider,Repository} from './core.ts';
 import type {Memory} from './memory.ts';
-export type PlaygroundSnapshot={state:string;memory:Memory;actions?:{id:string;action:string;content:string;created_at:string}[];runs:{id:string;request_id:string;input:string;reply:string|null;status:string;error_code:string|null;model:string|null;created_at:string}[]};
+export type PlaygroundSnapshot={state:string;memory:Memory;inbox?:Record<string,any>[];actions?:{id:string;action:string;content:string;created_at:string}[];runs:{id:string;request_id:string;input:string;reply:string|null;status:string;error_code:string|null;model:string|null;created_at:string}[]};
 export interface PlaygroundRepository extends Repository {snapshot(contact:string):Promise<PlaygroundSnapshot>;control?(contact:string,request:string,action:string,content:string):Promise<unknown>}
 const cookieName='__Host-ambern_playground';
 const lifetime=8*60*60;

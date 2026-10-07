@@ -40,6 +40,10 @@
       {
         "name": "AMBERN_DIRECTORY",
         "class_name": "AgencyDirectory"
+      },
+      {
+        "name": "CONVERSATION_INBOX",
+        "class_name": "ConversationInbox"
       }
     ]
   },
@@ -67,11 +71,20 @@
       "new_sqlite_classes": [
         "AgencyDirectory"
       ]
+    },
+    {
+      "tag": "v5-conversation-inbox",
+      "new_sqlite_classes": [
+        "ConversationInbox"
+      ]
     }
   ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "run_worker_first": false
+  },
+  "ai": {
+    "binding": "AI"
   }
 }

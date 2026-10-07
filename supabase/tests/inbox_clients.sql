@@ -1,0 +1,61 @@
+begin;
+do $$ declare oa uuid:=gen_random_uuid();ob uuid:=gen_random_uuid();aa uuid:=gen_random_uuid();ab uuid:=gen_random_uuid();u uuid:=gen_random_uuid();begin
+ insert into public.organizations(id,slug,name) values(oa,'qa-inbox-'||oa,'QA inbox'),(ob,'qa-inbox-'||ob,'QA isolation');
+ insert into public.agents(id,organization_id,name) values(aa,oa,'QA'),(ab,ob,'QA');
+ insert into auth.users(id,email,role,aud) values(u,u||'@qa.invalid','authenticated','authenticated');insert into public.memberships values(oa,u,'operator');
+ perform set_config('qa.org_a',oa::text,true);perform set_config('qa.org_b',ob::text,true);perform set_config('qa.agent_a',aa::text,true);perform set_config('qa.agent_b',ab::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);perform set_config('request.jwt.claim.sub',u::text,true);
+end $$;
+set local role service_role;
+do $$ declare oa uuid:=current_setting('qa.org_a')::uuid;ob uuid:=current_setting('qa.org_b')::uuid;aa uuid:=current_setting('qa.agent_a')::uuid;ab uuid:=current_setting('qa.agent_b')::uuid;
+ ct text:='web-'||gen_random_uuid()||'-'||gen_random_uuid();id1 uuid:=gen_random_uuid();batch uuid:=gen_random_uuid();batch2 uuid:=gen_random_uuid();r jsonb;v jsonb;cv uuid;cid uuid;patient jsonb;preview jsonb;pid text:='qa-'||gen_random_uuid();other text:='qa-'||gen_random_uuid();
+ begin
+ r:=public.inbox_accept(oa,aa,ct,id1,'primeira',null,repeat('a',64));if (r->>'revision')::int<>1 then raise exception 'revision';end if;
+ r:=public.inbox_accept(oa,aa,ct,id1,'primeira',null,repeat('a',64));if not (r->>'replay')::boolean then raise exception 'replay';end if;
+ begin perform public.inbox_accept(oa,aa,ct,id1,'alterada',null,repeat('b',64));raise exception 'changed replay accepted';exception when others then if sqlerrm<>'request_conflict' then raise;end if;end;
+ r:=public.inbox_take(oa,aa,ct,batch);if jsonb_array_length(r->'rows')<>1 then raise exception 'claim';end if;
+ r:=public.inbox_begin(oa,aa,batch,ct,'primeira',1);select conversation_id into cv from public.agent_runs where id=(r->>'run_id')::uuid;
+ perform public.inbox_accept(oa,aa,ct,gen_random_uuid(),'correção',null,repeat('c',64));
+ begin perform public.inbox_assert(oa,aa,ct,1,true);raise exception 'stale mutation accepted';exception when others then if sqlerrm<>'inbox_superseded' then raise;end if;end;
+ begin perform public.inbox_finish(oa,(r->>'run_id')::uuid,'resposta antiga','active','qa','{}','{}',1);raise exception 'stale finish accepted';exception when others then if sqlerrm<>'inbox_superseded' then raise;end if;end;
+ perform public.agent_fail(oa,(r->>'run_id')::uuid,'inbox_superseded');
+ update public.conversation_inbox set status='queued',batch_id=null,batch_revision=null where organization_id=oa;
+ v:=public.inbox_take(oa,aa,ct,batch2);if jsonb_array_length(v->'rows')<>2 then raise exception 'originals lost';end if;
+ r:=public.inbox_begin(oa,aa,batch2,ct,'primeira e correção',2);perform public.inbox_assert(oa,aa,ct,2,true);
+ perform public.inbox_accept(oa,aa,ct,gen_random_uuid(),'chegou após iniciar gravação',null,repeat('d',64));
+ perform public.inbox_finish(oa,(r->>'run_id')::uuid,'gravação confirmada','active','qa','{}','{}',2);
+ if (select count(*) from public.messages where organization_id=oa and role='assistant')<>1 then raise exception 'duplicate reply';end if;
+ select contact_id into cid from public.conversations where id=cv;
+ perform public.contact_profile(oa,aa,ct,'Nome no perfil');perform public.client_recall(oa,aa,cid,true,6,false);
+ patient:=public.playground_patient(oa,aa,'5511999990099','QA cliente',false);
+ insert into public.operational_appointments(organization_id,id,agent_id,patient_id,conversation_id,payload) values(oa,pid,aa,(patient->>'id')::uuid,cv,jsonb_build_object('id',pid,'name','QA cliente','status','booked','start',now()-interval '7 months 30 minutes','end',now()-interval '7 months'));
+ perform public.appointment_complete(oa,aa,pid,gen_random_uuid(),'QA operator');
+ v:=public.client_directory(oa,aa,'playground',0,'',true);if (v->>'due')::int<>1 or jsonb_array_length(v->'rows')<>1 then raise exception 'six-month followup';end if;
+ perform public.client_recall(oa,aa,cid,true,6,true);v:=public.client_directory(oa,aa,'playground');if (v->>'due')::int<>0 then raise exception 'contacted followup remains';end if;
+ insert into public.operational_appointments(organization_id,id,agent_id,patient_id,conversation_id,payload) values(oa,other,aa,(patient->>'id')::uuid,cv,jsonb_build_object('status','booked','start',now()+interval '1 day','end',now()+interval '1 day 30 minutes'));
+ begin perform public.appointment_complete(oa,aa,other,gen_random_uuid(),'QA');raise exception 'future appointment completed';exception when others then if sqlerrm<>'appointment_not_available' then raise;end if;end;
+ perform public.inbox_accept(ob,ab,'web-'||gen_random_uuid()||'-'||gen_random_uuid(),gen_random_uuid(),'tenant B',null,repeat('b',64));
+ perform set_config('qa.conv',cv::text,true);perform set_config('qa.contact',ct,true);perform set_config('qa.patient',(patient->>'id'),true);perform set_config('qa.appt',pid,true);perform set_config('qa.other_appt',other,true);
+end $$;
+set local role authenticated;
+do $$ begin
+ if (select count(*) from public.conversation_inbox where organization_id=current_setting('qa.org_b')::uuid)<>0 then raise exception 'RLS leak';end if;
+ if (select count(*) from public.conversation_inbox where organization_id=current_setting('qa.org_a')::uuid)<>3 then raise exception 'own rows missing';end if;
+ if has_function_privilege('authenticated','public.inbox_accept(uuid,uuid,text,uuid,text,jsonb,text)','EXECUTE') then raise exception 'patient write RPC exposed';end if;
+ begin delete from public.conversation_inbox;raise exception 'member can delete originals';exception when insufficient_privilege then null;end;
+end $$;
+set local role anon;
+do $$ begin
+ begin perform count(*) from public.conversation_inbox;raise exception 'anonymous originals visible';exception when insufficient_privilege then null;end;
+ if has_function_privilege('anon','public.client_directory(uuid,uuid,text,integer,text,boolean)','EXECUTE') then raise exception 'anonymous clients visible';end if;
+end $$;
+set local role service_role;
+do $$ declare oa uuid:=current_setting('qa.org_a')::uuid;aa uuid:=current_setting('qa.agent_a')::uuid;cv uuid:=current_setting('qa.conv')::uuid;p jsonb;begin
+ p:=public.operations_purge_preview(oa,aa,cv);if (p->>'originals')::int<>3 then raise exception 'missing erasure manifest';end if;
+ perform public.operations_purge_prepare(oa,aa,cv,p->>'stamp');perform public.operations_purge_finish(oa,aa,cv,array[current_setting('qa.appt'),current_setting('qa.other_appt')],array[current_setting('qa.patient')::uuid]);
+ if exists(select 1 from public.conversation_inbox where organization_id=oa) or exists(select 1 from public.appointment_attendance where organization_id=oa) or exists(select 1 from public.client_profiles where organization_id=oa) then raise exception 'erasure incomplete';end if;
+ begin perform public.inbox_accept(oa,aa,current_setting('qa.contact'),gen_random_uuid(),'resurrection',null,repeat('a',64));raise exception 'erased conversation returned';exception when others then if sqlerrm<>'conversation_deleted' then raise;end if;end;
+ if exists(select 1 from storage.buckets where id='patient-attachments' and public) then raise exception 'attachments public';end if;
+end $$;
+rollback;
+select 'inbox_clients_roles_erasure_recall_verified' as verification;

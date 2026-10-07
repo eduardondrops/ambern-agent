@@ -52,9 +52,9 @@ test('history queries scope organization, agent and contact without asking Evolu
  const u=new URL(String(url));assert.equal(u.searchParams.get('organization_id'),'eq.org-A');call++;
  if(call===1){assert.match(u.searchParams.get('external_id')??'',/^eq.web-/);return Response.json([{id:'contact-A'}]);}
  if(call===2){assert.equal(u.searchParams.get('contact_id'),'eq.contact-A');assert.equal(u.searchParams.get('agent_id'),'eq.agent-A');return Response.json([{id:'conversation-A',state:'active',memory:{name:'Lia'}}]);}
- assert.equal(u.searchParams.get('conversation_id'),'eq.conversation-A');assert.equal(u.searchParams.get('limit'),'40');return Response.json([]);
+ assert.equal(u.searchParams.get('conversation_id'),'eq.conversation-A');assert.equal(u.searchParams.get('limit'),u.pathname.endsWith('/conversation_inbox')?'100':'40');return Response.json([]);
  });
- const data=await repo.snapshot('web-'+randomUUID()+'-'+randomUUID());assert.equal(data.memory.name,'Lia');assert.equal(call,3);
+ const data=await repo.snapshot('web-'+randomUUID()+'-'+randomUUID());assert.equal(data.memory.name,'Lia');assert.equal(call,4);
  await assert.rejects(repo.snapshot('5511@s.whatsapp.net'),/invalid_contact/);
 });
 test('playground is opt-in; static shell contains no keys and has restrictive CSP',async()=>{

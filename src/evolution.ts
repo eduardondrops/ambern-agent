@@ -4,7 +4,7 @@ import type {Input,Repository,Provider} from './core.ts';
 
 export type Vars=Record<string,string|undefined>;
 export interface ConversationNamespace {getByName(name:string):{fetch(request:Request):Promise<Response>}}
-export type Inbound=Input & {number:string};
+export type Inbound=Input & {number:string;profile_name?:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'}});
 
 export function normalizeEvent(value:any,instance:string,organization:string):Inbound|null {
@@ -16,11 +16,13 @@ export function normalizeEvent(value:any,instance:string,organization:string):In
   const jid=typeof key.remoteJid==='string'&&key.remoteJid.endsWith('@lid')?key.remoteJidAlt:key.remoteJid;
   if(typeof jid!=='string'||!/^\d{7,16}@s\.whatsapp\.net$/.test(jid))return null;
   if(typeof key.id!=='string'||!key.id||key.id.length>200)throw new AppError('invalid_message_id',400);
-  const message=data.message?.conversation??data.message?.extendedTextMessage?.text;
+  let message=data.message?.conversation??data.message?.extendedTextMessage?.text;
+  const media=data.message?.audioMessage?'áudio':data.message?.imageMessage?'imagem':data.message?.documentMessage?'documento':null;
+  if((typeof message!=='string'||!message.trim())&&media)message='Recebi '+media+' pelo WhatsApp. Encaminhamento humano para conferir o anexo.';
   if(typeof message!=='string'||!message.trim())return null;
   const hex=createHash('sha256').update(JSON.stringify([organization,instance,jid,key.id])).digest('hex');
   const request_id=hex.slice(0,8)+'-'+hex.slice(8,12)+'-8'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+hex.slice(20,32);
-  return {...parseInput({request_id,contact:jid,message}),number:jid.split('@')[0]};
+  return {...parseInput({request_id,contact:jid,message}),number:jid.split('@')[0],...(typeof data.pushName==='string'&&data.pushName.trim()?{profile_name:data.pushName.trim().slice(0,100)}:{})};
 }
 
 export type OwnMessage={contact:string;request_id:string;message_id:string};
@@ -122,3 +124,4 @@ export async function processInbound(input:Inbound,storage:DeliveryStorage,repo:
     return json({error,status:sending?'uncertain':'failed',run_id},503);
   }
 }
+

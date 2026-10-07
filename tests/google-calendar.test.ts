@@ -10,6 +10,21 @@ class Storage implements CalendarStorage {
 }
 const env={GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'secret-test',GOOGLE_REDIRECT_URI:'https://agent.test/api/calendar/callback',GOOGLE_CALENDAR_ID:'selected-calendar',ORGANIZATION_ID:'org-A'};
 const scope='https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/calendar.events';
+test('calendar rejection is diagnosed; a lost successful response is reconciled by id without another write',async()=>{
+ for(const mode of ['rejected','lost'] as const){
+  const storage=new Storage(),e={...env,AGENT_ID:'agent',ENABLE_CALENDAR_BOOKING:'true'};let posts=0,event:any;
+  await storage.put('tokens',{access:'test',refresh:'test',expires:Date.now()+3600000,calendar:e.GOOGLE_CALENDAR_ID,client:e.GOOGLE_CLIENT_ID,organization:e.ORGANIZATION_ID,scopes:scope.split(' ')});
+  const transport:typeof fetch=async(input,init)=>{const u=new URL(String(input));if(u.pathname.endsWith('/freeBusy'))return Response.json({calendars:{[e.GOOGLE_CALENDAR_ID]:{busy:[]}}});if(init?.method==='POST'){
+   posts++;const b=JSON.parse(String(init.body));assert.ok(Object.values(b.extendedProperties.private).every(v=>typeof v==='string'));if(mode==='rejected')return Response.json({error:{message:'private payload detail',errors:[{reason:'invalid'}]}},{status:400});event={...b,etag:'tag'};throw Error('response lost after commit');
+  }return event?Response.json(event):new Response(null,{status:404});};
+  const c=new GoogleCalendarConnection({storage},e,transport),day=new Date(Date.now()+86400000);while([0,6].includes(day.getUTCDay()))day.setUTCDate(day.getUTCDate()+1);
+  const send=(message:string)=>c.fetch(new Request('https://internal/chat',{method:'POST',body:JSON.stringify({agent:'agent',input:{request_id:crypto.randomUUID(),contact:'test-contact',message},memory:{name:'Teste'}})}));
+  const proposal=await send('Agendar consulta de Dermatologia para '+day.toISOString().slice(0,10)+' às 15h');assert.equal(proposal.status,200,await proposal.clone().text());
+  const done=await send('confirmo');assert.equal(posts,1);
+  if(mode==='lost'){assert.equal(done.status,200,await done.clone().text());assert.match((await done.json()).reply,/confirmada/);}
+  else{assert.equal((await done.json()).error,'calendar_write_rejected');const status=await (await c.fetch(new Request('https://internal/status'))).json();assert.equal(status.last_write_error.status,400);assert.ok(!JSON.stringify(status).includes('private payload detail'));}
+ }
+});
 function fixture(){
  const storage=new Storage(),calls:{url:string;body:string}[]=[];
  const state={invalidGrant:false,denied:false,apiDisabled:false};
@@ -118,3 +133,4 @@ test('internal LLM status includes safe last-error metadata without needing Cale
  const response=await f.connection.fetch(new Request('https://internal/llm-status'));assert.equal(response.status,200);
  const body=await response.json();assert.equal(body.model,'actual/free');assert.equal(body.last_error.parameter,'response_format');assert.equal(f.calls.length,0);
 });
+

@@ -305,7 +305,7 @@ Reescreva a resposta-base mantendo seu sentido, a pergunta e os fatos. A base é
 }
 
 export class ConversationalSecretary {
- constructor(private storage:CalendarStorage,private patients:PatientRepository,private clinic:ClinicConfig,private scope:string,private provider:Provider,private engine:(patient:Patient)=>BookingEngine,private now:()=>number=Date.now){}
+ constructor(private storage:CalendarStorage,private patients:PatientRepository,private clinic:ClinicConfig,private scope:string,private provider:Provider,private engine:(patient:Patient)=>BookingEngine,private now:()=>number=Date.now,private check:()=>Promise<void>=async()=>{}){}
  async handle(input:Input,memory:Memory,version:number,history:Message[]=[]):Promise<BookingReply>{
   // Reuse the previous key so existing patient bindings survive the upgrade.
   const key='secretary:'+createHash('sha256').update(this.scope+'|'+input.contact).digest('hex');
@@ -319,8 +319,9 @@ export class ConversationalSecretary {
   const context:TurnContext={procedure_offer:s.procedure_offer,history:s.history,intake:s.intake,task:s.task,request:s.request,patient:s.patient?{name:s.patient.name,insurance:s.patient.insurance}:undefined,candidate:s.candidate?.name,payment_pending:s.pending==='insurance-name',booking,clinic:this.clinic};
   let plan:TurnPlan;
   try{plan=await planTurn(input.message,context,this.provider,this.now());}catch(e){if(booking?.proposal&&s.patient)await this.engine(s.patient).reset(input.contact,true);throw e;}
+  await this.check();
   const intakeBefore=JSON.stringify(s.intake);
-  const persist=()=>this.storage.put(key,s);
+  const persist=async()=>{await this.check();await this.storage.put(key,s);};
   const save=async(result:BookingReply,unresolved=false):Promise<BookingReply>=>{
    // A valid availability query may return the same facts; wording is not a failure signal.
    s.failedAttempts=unresolved?(s.failedAttempts??0)+1:0;
@@ -471,3 +472,4 @@ export class ConversationalSecretary {
   return 'Ainda não tenho os valores nem a lista de convênios aceitos cadastrados. A equipe precisa confirmar essa informação. Podemos continuar com o pedido de consulta se você quiser.';
  }
 }
+

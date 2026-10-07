@@ -15,7 +15,7 @@ function scopedNamespace(ns:CalendarNamespace,id:string,key:string):CalendarName
 export async function agencyEnvironment(id:string,base:Env):Promise<Env>{
  if(!validAgencyID(id))throw new AppError('agency_not_found',404);
  const r=await directory(base).fetch(new Request('https://directory.internal/runtime?id='+encodeURIComponent(id)));if(!r.ok)throw new AppError('agency_not_found',404);const data=await r.json() as {overrides:Env};const env={...base,...data.overrides,AMBERN_AGENCY_ID:id};
- for(const name of ['GOOGLE_CALENDAR_CONNECTIONS','CLINIC_NOTIFICATIONS','WHATSAPP_CONVERSATIONS']){const ns=(base as any)[name];if(ns)(env as any)[name]=scopedNamespace(ns,id,base.AGENT_TEST_TOKEN!);}return env;
+ for(const name of ['GOOGLE_CALENDAR_CONNECTIONS','CLINIC_NOTIFICATIONS','WHATSAPP_CONVERSATIONS','CONVERSATION_INBOX']){const ns=(base as any)[name];if(ns)(env as any)[name]=scopedNamespace(ns,id,base.AGENT_TEST_TOKEN!);}return env;
 }
 // Private DO requests carry a server signature. Alarm turns restore the pinned agency.
 export async function durableAgencyEnvironment(storage:CalendarStorage,base:Env,req?:Request):Promise<Env>{

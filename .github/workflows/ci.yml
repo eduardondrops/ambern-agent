@@ -22,6 +22,7 @@ jobs:
       - run: ONBOARDING=1 OPERATIONS=1 NATURAL_LANGUAGE=1 node scripts/check-secretary-runtime.mjs
       - run: PROCEDURES=1 ONBOARDING=1 OPERATIONS=1 NATURAL_LANGUAGE=1 node scripts/check-secretary-runtime.mjs
       - run: SECRETARY_MULTI=1 node scripts/check-secretary-runtime.mjs
+      - run: node scripts/check-inbox-runtime.mjs
       - run: node scripts/check-playground-runtime.mjs
       - run: node scripts/check-webhook-runtime.mjs
 
@@ -36,3 +37,4 @@ jobs:
         with:
           node-version: '24'
       - run: node scripts/check-production-health.mjs
+
