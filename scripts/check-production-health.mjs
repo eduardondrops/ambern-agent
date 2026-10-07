@@ -3,18 +3,32 @@ import {readFile} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
 const expected=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version;
 const endpoint='https://ambern-agent.eduardonunesdrops.workers.dev/health';
+const publicAssets=[
+ ['embed.js','text/javascript',['window.AmbernChat','attachShadow']],
+ ['integration.html','text/html',['Ambern · Instalar chat no site','data-widget','/widget/embed.js']],
+ ['react.txt','text/plain',['export default function AmbernChat','useEffect','/widget/embed.js']]
+];
 let last='not checked';
-// Read-only public health check. Never contacts chat, patients or calendars.
+// Read-only public release check. Never contacts chat, patients or calendars.
 for(let attempt=0;attempt<12;attempt++){
  try{
   const r=await fetch(endpoint+'?release='+encodeURIComponent(expected),{redirect:'error',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
   if(r.ok){
    const health=await r.json();last=String(health.version??'missing version');
    if(health.status==='ok'&&health.service==='ambern-agent'&&health.runtime==='cloudflare-workers'&&health.version===expected){
-    console.log('Production health verified: ambern-agent '+expected+' (Cloudflare Workers).');process.exit(0);
+    const assets=await Promise.all(publicAssets.map(async([path,type,markers])=>{
+     const asset=await fetch(new URL('/widget/'+path,endpoint),{redirect:'error',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
+     if(!asset.ok||!asset.headers.get('content-type')?.startsWith(type))return false;
+     const body=await asset.text();return markers.every(marker=>body.includes(marker));
+    }));
+    if(assets.every(Boolean)){
+     console.log('Production health and public widget installation assets verified: ambern-agent '+expected+' (Cloudflare Workers).');process.exit(0);
+    }
+    last='public widget installation assets unavailable or invalid';
    }
   }else last='HTTP '+r.status;
- }catch{last='health unavailable';}
+ }catch{last='public release unavailable';}
  if(attempt<11)await wait(5000);
 }
-assert.fail('Production did not report version '+expected+'; last result: '+last);
+assert.fail('Production release '+expected+' was not verified; last result: '+last);
+
