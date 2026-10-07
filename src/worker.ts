@@ -1,3 +1,6 @@
+import {inboxRoute} from './inbox.ts';
+import {captureWhatsAppProfile} from './clients.ts';
+export {ConversationInbox} from './inbox.ts';
 import {uiAsset} from './ui-design.ts';
 import {agenciesRoute} from './agencies.ts';
 import {agencyEnvironment,selectedAgency} from './agency-runtime.ts';
@@ -49,7 +52,7 @@ export function configuredServices(env: Env,playground=false) {
   const ns=(env as unknown as {GOOGLE_CALENDAR_CONNECTIONS?:CalendarNamespace}).GOOGLE_CALENDAR_CONNECTIONS;
   services.repo.playgroundSecretary=playground&&env.ENABLE_PLAYGROUND_SECRETARY==='true';
   if(ns&&env.ENABLE_CALENDAR_BOOKING==='true')services.repo.booking=async(input,memory,controlVersion,history)=>{
-   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input,memory,playground:services.repo.playgroundSecretary,control_version:controlVersion,history})}));
+   const r=await ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/chat',{method:'POST',redirect:'manual',body:JSON.stringify({agent:env.AGENT_ID,input:{request_id:input.request_id,contact:input.contact,message:input.message},memory,playground:services.repo.playgroundSecretary,control_version:controlVersion,history,...(services.repo.inboxRevision===undefined?{}:{inbox_revision:services.repo.inboxRevision})})}));
    const data=await r.json() as any;if(!r.ok)throw new AppError(data.error??'calendar_failed',r.status);return data;
   };
   return services;
@@ -63,7 +66,7 @@ export function configuredHandler(env:Env):Handler {
 export class WhatsAppConversation {
   private tail:Promise<unknown>=Promise.resolve();
   private delivery?:WhatsAppDelivery;
-  constructor(private ctx:{storage:DeliveryStorage},private env:Env){}
+  constructor(private ctx:{storage:DeliveryStorage;waitUntil?:(promise:Promise<unknown>)=>void},private env:Env){}
   async fetch(request:Request):Promise<Response>{
     const controlRepo=new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!});
     this.delivery??=new WhatsAppDelivery(this.ctx.storage,{state:contact=>controlRepo.whatsappState(contact),pause:message=>controlRepo.whatsappPause(message)});
@@ -82,7 +85,7 @@ export class WhatsAppConversation {
       const input=await request.json() as Inbound;
       const {repo,provider}=configuredServices(this.env);
       const checkpoint=delivery.checkpoint(),begin=repo.begin.bind(repo);
-      repo.begin=async message=>delivery.started(checkpoint,await begin(message),message.contact);
+      repo.begin=async message=>{const start=await delivery.started(checkpoint,await begin(message),message.contact);if(this.ctx.waitUntil)this.ctx.waitUntil(captureWhatsAppProfile(repo,this.env,input.contact,input.profile_name));return start;};
       const response=await processInbound(input,this.ctx.storage,repo,provider,(number,text,options)=>delivery.send(checkpoint,input.contact,()=>sendText(this.env,number,text),options?.handoff));
       await delivery.reconcile(input.contact);
       return response;
@@ -98,7 +101,7 @@ export default {
     const clean=new Headers(request.headers);clean.delete('x-ambern-context');request=new Request(request,{headers:clean});
     const rootEnv=env;
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.18.4'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.19.0'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {
@@ -111,6 +114,7 @@ export default {
         if(expected&&expected!==selected||request.method!=='GET'&&!expected)return Response.json({error:'agency_context_changed'},{status:409,headers:{'Cache-Control':'no-store'}});
       }
       if(env.AMBERN_AGENCY_STATUS==='draft'&&['/api/playground/messages','/api/agent/test'].includes(path))return Response.json({error:'agency_not_active'},{status:409});
+      if(path==='/api/playground/inbox'||/^\/api\/(?:playground|panel)\/attachments\//.test(path))return inboxRoute(request,env);
       if(path.startsWith('/api/panel/'))return panelRoute(request,env);
       const panel=request.method==='GET'?panelAsset(path):null;if(panel)return panel;
       if(path.startsWith('/api/notifications/'))return notificationsRoute(request,env);
@@ -135,4 +139,5 @@ export default {
     return handler(request);
   },
 };
+
 

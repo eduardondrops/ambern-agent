@@ -1,3 +1,4 @@
+import {inboxName} from './inbox.ts';
 import {lorenzoDemoConfig,lorenzoProfileVersion} from './lorenzo-demo.ts';
 import {storageEntries} from './storage-entries.ts';
 import {ConversationPrivacy} from './privacy.ts';
@@ -82,7 +83,7 @@ export class GoogleCalendarConnection {
    const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox');if(outbox){outbox.notices=outbox.notices.filter(n=>!ids.includes(n.appointment_id||'')&&!operations.includes(n.id));if(outbox.notices.length)await this.ctx.storage.put('push-outbox',outbox);else await this.ctx.storage.delete('push-outbox');}
    const ns=notificationNamespace(this.env);if(ns){const r=await notificationStub(this.env,ns).fetch(new Request('https://notifications.internal/purge',{method:'POST',body:JSON.stringify({appointment_ids:ids,operation_ids:operations})}));if(!r.ok)throw new AppError('deletion_incomplete',503);}
   },
-  delivery:async contact=>{if(contact.startsWith('web-'))return;const ns=(this.env as unknown as {WHATSAPP_CONVERSATIONS?:{getByName(name:string):{fetch(req:Request):Promise<Response>}}}).WHATSAPP_CONVERSATIONS;if(!ns)throw new AppError('deletion_incomplete',503);const r=await ns.getByName(JSON.stringify([this.env.ORGANIZATION_ID,this.env.EVOLUTION_INSTANCE,contact])).fetch(new Request('https://conversation/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);}
+  delivery:async contact=>{if(contact.startsWith('web-')){const ns=(this.env as any).CONVERSATION_INBOX;if(ns){const r=await ns.get(ns.idFromName(inboxName(this.env,contact))).fetch(new Request('https://inbox.internal/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);}await this.repository().purgeAttachments(contact);await this.repository().purgeProfilePhoto(contact);return;}const ns=(this.env as unknown as {WHATSAPP_CONVERSATIONS?:{getByName(name:string):{fetch(req:Request):Promise<Response>}}}).WHATSAPP_CONVERSATIONS;if(!ns)throw new AppError('deletion_incomplete',503);const r=await ns.getByName(JSON.stringify([this.env.ORGANIZATION_ID,this.env.EVOLUTION_INSTANCE,contact])).fetch(new Request('https://conversation/purge',{method:'POST'}));if(!r.ok)throw new AppError('deletion_incomplete',503);await this.repository().purgeProfilePhoto(contact);}
  });}
  private async appointmentAction(body:{id:string;action:'confirm'|'cancel';request_id:string;updated:number}){
   const operations=this.operations(),a=(await operations.snapshot()).appointments.find(a=>a.id===body.id);
@@ -187,13 +188,20 @@ export class GoogleCalendarConnection {
   return entry.busy.map((b:any)=>({start:b.start,end:b.end}));
  }
  private async eventRequest(path:string,method='GET',body?:unknown,etag?:string,calendar=this.env.GOOGLE_CALENDAR_ID!):Promise<any>{
-  let r:Response;
-  try{r=await this.transport('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendar)+'/events'+path,{method,headers:{Authorization:'Bearer '+await this.access(),'Content-Type':'application/json',...(etag?{'If-Match':etag}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError('booking_uncertain',503);}
+  // Authentication errors precede the write; they are not an uncertain mutation.
+  const access=await this.access();let r:Response;
+  try{r=await this.transport('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendar)+'/events'+path,{method,headers:{Authorization:'Bearer '+access,'Content-Type':'application/json',...(etag?{'If-Match':etag}: {})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError(method==='GET'?'calendar_unreachable':'booking_uncertain',503);}
   if(method==='GET'&&(r.status===404||r.status===410))return null;
-  if(r.status===412||r.status===409)throw new AppError('booking_conflict',409);
-  if(r.status===403)throw new AppError('calendar_permission_denied',403);
-  if(!r.ok)throw new AppError('booking_uncertain',503);
-  return r.status===204?null:r.json();
+  if(!r.ok){
+   const failure=await r.json().catch(()=>({})) as any;
+   const reasons=[...(failure?.error?.errors??[]).map((e:any)=>e.reason),...(failure?.error?.details??[]).map((e:any)=>e.reason)];
+   const disabled=reasons.some(reason=>['accessNotConfigured','SERVICE_DISABLED'].includes(reason));
+   const code=disabled?'calendar_api_disabled':r.status===401?'calendar_reconnect_required':r.status===403?'calendar_permission_denied':[409,412].includes(r.status)?'booking_conflict':r.status===400||r.status===422?'calendar_write_rejected':r.status===404||r.status===410?'calendar_event_not_found':method==='GET'?'calendar_query_failed':'booking_uncertain';
+   // Enum/status only. Never store upstream messages, payloads, event IDs or tokens.
+   await this.ctx.storage.put('last-calendar-error',{code,status:r.status,method,at:new Date().toISOString()});
+   throw new AppError(code,[409,412].includes(r.status)?409:r.status===403?403:503);
+  }
+  try{return r.status===204?null:await r.json();}catch{throw new AppError(method==='GET'?'calendar_invalid_response':'booking_uncertain',502);}
  }
  private decodeAppointment(event:any,owner:string):Appointment|null {
   if(!event||event.status==='cancelled')return null;
@@ -219,7 +227,11 @@ export class GoogleCalendarConnection {
  }
  private async writeAppointment(value:Appointment,owner:string,create:boolean,etag?:string):Promise<Appointment>{
   const body={...(create?{id:value.id}:{}),...(this.activeClinic?.location?.maps_url||this.activeClinic?.address?{location:this.activeClinic.location?.maps_url||this.activeClinic.address}:{}),summary:'[DEMO Ambern] '+value.service+' — '+value.name,start:{dateTime:value.start,timeZone:'America/Sao_Paulo'},end:{dateTime:value.end,timeZone:'America/Sao_Paulo'},extendedProperties:{private:{ambernOwner:owner,ambernOrganization:this.env.ORGANIZATION_ID,ambernName:value.name,ambernService:value.service,ambernOperation:value.operation,ambernDuration:String(Math.round((Date.parse(value.end)-Date.parse(value.start))/60000)),ambernProcedure:value.procedure??null,ambernProcedureName:value.procedure_name??null,ambernInsurance:value.procedure?String(value.insurance===true):null,ambernInsuranceName:value.insurance_name??null,...(value.patient_report?{ambernReport:value.patient_report.slice(0,800)}:{}),...(value.professional?{ambernProfessional:value.professional}:{})}},description:'Consulta fictícia de teste do Ambern. Não representa atendimento clínico.'+(value.procedure_name?' Avaliação solicitada sobre: '+value.procedure_name+'. Profissional: '+(this.activeClinic?.professionals.find(p=>p.id===value.professional)?.name||value.professional)+'. Modalidade: '+(value.insurance?value.insurance_name||'convênio':'particular')+'. Cobertura não confirmada.':''),...(create?{transparency:'opaque',reminders:{useDefault:false}}:{})};
-  const event=await this.eventRequest(create?'?sendUpdates=none':'/'+encodeURIComponent(value.id)+'?sendUpdates=none',create?'POST':'PATCH',body,etag,this.calendarFor(value.professional));
+  if(create){const properties=body.extendedProperties.private as Record<string,unknown>;for(const key of Object.keys(properties))if(properties[key]===null||properties[key]===undefined)delete properties[key];}
+  let event:any;try{event=await this.eventRequest(create?'?sendUpdates=none':'/'+encodeURIComponent(value.id)+'?sendUpdates=none',create?'POST':'PATCH',body,etag,this.calendarFor(value.professional));}catch(e){if(!(e instanceof AppError)||e.code!=='booking_uncertain')throw e;
+   // Read the SAME id after a lost response. No second POST/PATCH and no duplicate booking.
+   const recovered=await this.getAppointment(value.id,owner,value.professional).catch(()=>null);if(recovered?.operation===value.operation)return recovered;throw e;
+  }
   const result=this.decodeAppointment(event,owner);if(!result)throw new AppError('booking_uncertain',503);return result;
  }
  private async handle(req:Request):Promise<Response>{
@@ -255,7 +267,7 @@ export class GoogleCalendarConnection {
    const missing=required.filter(k=>!this.env[k]);
    if(action==='/status'){
     let connected=false;try{await this.stored();connected=true;}catch{}
-    return json({configured:missing.length===0,connected:missing.length===0&&connected,calendar_name:this.env.GOOGLE_CALENDAR_NAME??'Agenda de testes',missing,last_error:await this.ctx.storage.get<string>('last_error')??null,booking_enabled:connected&&(await this.ctx.storage.get<StoredToken>('tokens'))?.scopes?.includes(scopes[1]!)===true});
+    return json({configured:missing.length===0,connected:missing.length===0&&connected,calendar_name:this.env.GOOGLE_CALENDAR_NAME??'Agenda de testes',missing,last_error:await this.ctx.storage.get<string>('last_error')??null,last_write_error:await this.ctx.storage.get('last-calendar-error')??null,booking_enabled:connected&&(await this.ctx.storage.get<StoredToken>('tokens'))?.scopes?.includes(scopes[1]!)===true});
    }
    if(missing.length)return json({error:'calendar_not_configured',missing},503);
    const redirect=new URL(this.env.GOOGLE_REDIRECT_URI!);
@@ -269,15 +281,16 @@ export class GoogleCalendarConnection {
     const clinic=body.playground===true?this.activeClinic:undefined;
     if(clinic&&!/^web-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(input.contact))throw new AppError('unauthorized',403);
     const whatsapp=/^\d{7,16}@s\.whatsapp\.net$/.test(input.contact);
-    const controlRepo=whatsapp?new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport):undefined;
-    const checkControl=()=>controlRepo?.assertWhatsAppActive(input.contact,body.control_version)??Promise.resolve();
+    const inbox=clinic&&Number.isInteger(body.inbox_revision);
+    const controlRepo=whatsapp||inbox?new SupabaseRepository({url:this.env.SUPABASE_URL!,key:(this.env.SUPABASE_SECRET_KEY??this.env.SUPABASE_SERVICE_ROLE_KEY)!,organization:this.env.ORGANIZATION_ID!,agent:this.env.AGENT_ID!},this.transport):undefined;
+    const checkControl=async(commit=false)=>{if(whatsapp)await controlRepo?.assertWhatsAppActive(input.contact,body.control_version);if(inbox)await controlRepo?.assertInbox(input.contact,body.inbox_revision,commit);};
     const makeEngine=(ownerContact:string,patient?:Patient)=>{
      const owner=createHash('sha256').update(scope+'|'+ownerContact).digest('hex');
      return new BookingEngine(this.ctx.storage,{
       ready:async()=>{await checkControl();const t=await this.stored();if(!t.scopes?.includes(scopes[1]!))throw new AppError('calendar_write_scope_required',409);await this.access();},
       get:(id,p)=>this.getAppointment(id,owner,p),occupied:(start,end,exclude,p)=>this.occupied(start,end,exclude,p),
-      remove:async(id,etag,p)=>{await checkControl();await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
-      write:async(value,o,create,etag)=>{await checkControl();return this.writeAppointment(value,o,create,etag);},
+      remove:async(id,etag,p)=>{await checkControl(true);await this.eventRequest('/'+encodeURIComponent(id)+'?sendUpdates=none','DELETE',undefined,etag,this.calendarFor(p));},
+      write:async(value,o,create,etag)=>{await checkControl(true);return this.writeAppointment(value,o,create,etag);},
       changed:async(kind,value,previous)=>{
        if(!clinic||!patient)return;
        await this.operations().record(kind,value,{owner,patient,contact:input.contact,calendar_id:this.calendarFor(value.professional)},previous);
@@ -297,7 +310,8 @@ export class GoogleCalendarConnection {
      const facts=await knowledgeFacts(patients,this.env.ORGANIZATION_ID!,this.env.AGENT_ID!,input.message);
      const turnClinic={...clinic,faq:[...clinic.faq,...(clinic.address?[{question:'Qual o endereço da clínica? Como chegar?',answer:'Endereço da clínica: '+clinic.address}]:[]),...(clinic.phone?[{question:'Qual o telefone da clínica?',answer:'Telefone da clínica: '+clinic.phone}]:[]),...facts]};
      const tracked=trackedProvider(provider,this.ctx.storage);
-     const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,tracked,patient=>makeEngine('patient-'+patient.id,patient));
+     const secretary=new ConversationalSecretary(this.ctx.storage,patients,turnClinic,scope,tracked,patient=>makeEngine('patient-'+patient.id,patient),Date.now,()=>checkControl());
+     await checkControl();
      const result=await secretary.handle(input,readMemory(body.memory),Number.isInteger(body.control_version)?body.control_version:0,Array.isArray(body.history)?body.history.filter((m:Message)=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12):[]);
      if(result.state==='handoff'&&notificationNamespace(this.env)){
       const outbox=await this.ctx.storage.get<{next:number;notices:PushNotice[]}>('push-outbox')??{next:Date.now(),notices:[]};
@@ -363,3 +377,4 @@ export async function calendarRoute(req:Request,env:CalendarEnv,ns?:CalendarName
  // Preserve the callback redirect and Set-Cookie for the browser, not the DO subrequest.
  return ns.get(ns.idFromName('google-calendar:'+env.ORGANIZATION_ID)).fetch(new Request('https://calendar.internal/'+action+url.search,{method:req.method,headers:req.headers,redirect:'manual'}));
 }
+

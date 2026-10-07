@@ -1,3 +1,14 @@
+# v0.19.0 — entrada multimodal, clientes e acompanhamento (07/10/2026)
+
+- Implementado no playground: fila durável por conversa, pausa de 5 s e teto de 20 s, originais ordenados, transcrição de áudio por Workers AI, gravador de até 90 s, anexos de até 6 MB, reconhecimento restrito de categoria e encaminhamento humano. Correções durante geração invalidam a resposta antes da alteração da agenda. A escrita iniciada após verificação de consentimento é reconciliada, sem repetir POST.
+- Documentos/recibos não validam pagamento nem geram interpretação médica. Originais e transcrições aparecem no painel. Arquivos privados no Supabase Storage e exclusão integrada com fila, memória e banco. Anexos de pacientes não entram no RAG da clínica.
+- Base de clientes por clínica/canal, telefone, nome disponível, foto opcional obtida em novas mensagens WhatsApp, contagem total/ativos no mês/7 dias e histórico de presença/consultas. Registro explícito de atendimento realizado; regra de retorno de 1–24 meses, padrão 6, ativada por cliente. Fila para revisão, copiar convite e registrar contato. Sem disparo automático de retorno.
+- Calendar: distinguir autenticação, recusa 400/422 e resultado incerto; diagnóstico seguro no painel; propriedades ausentes omitidas em INSERT e mantidas como null em PATCH para limpeza. Timeout após escrita consulta o mesmo ID; não repete a mutação. CREATE antigo, ausente da agenda primária inalterada e expirado, exige nova proposta e consentimento.
+- Migrações aplicadas: 20261007185410_conversation_inbox_media e 20261007185608_client_directory_recall. Teste transacional real com service_role/authenticated/anon passou; isolamento, versão, ponto de gravação, retorno, exclusão e tombstone. Advisor de segurança sem alertas em 07/10/2026.
+- Validação: testes de TypeScript/Node, lint, bundle Workers e fluxos Workerd com provedores simulados. Áudio real, foto de perfil real e OCR de documentos reais ainda precisam de validação após publicar; não são marcos E2E reais concluídos.
+- Limite de canal: este novo fluxo multimodal/agrupamento é do playground. Evolution conserva o atendimento existente e a janela de intervenção de 5 s; recebimentos de mídia sem transcrição ativa encaminham ao humano e capturam o contato. A ativação da secretária completa/mídia agrupada no WhatsApp permanece para a fase de validação do canal.
+- A captura de Denise mostrou booking_uncertain; não havia evento na agenda consultada nem registro operacional. O código antigo não guardava o status HTTP dessa escrita; a causa exata passada não pôde ser comprovada. Não foi recriada consulta de paciente em produção para investigar.
+
 # Status — v0.18.4 — 06/10/2026 UTC
 
 ## Recuperação entre modelos no playground
@@ -341,4 +352,5 @@ ROADMAP.md mantém o escopo completo. O usuário priorizou memória; áudio perm
 - Integração com Supabase real e Google simulado completou 7 mensagens, 3 mutações sobre 1 evento, memória final Retorno de cirurgia; run final e5d2d943-5f9c-4154-aa24-95f49b8a4a96. Nenhum evento Google real ou WhatsApp enviado.
 - Sem alterações no schema/RLS: histórico e memória nas RPCs existentes; consultas e journal no DO. Não há espelho de appointments no Postgres ou transação distribuída. Sem cancelamento, feriados/buffers ou múltiplos profissionais. Conflitos com gravações externas simultâneas não têm garantia atômica pela API Google.
 - Falta novo consentimento de edição e teste real pelo usuário; M4 continua parcial. Roteiro e limites em docs/BOOKING.md. Em 02/10/2026, health e playground públicos confirmaram v0.7.0 publicada (código 33eede2). Autorização de edição e teste com Google real permanecem pendentes.
+
 
