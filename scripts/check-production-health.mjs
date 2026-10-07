@@ -17,9 +17,15 @@ for(let attempt=0;attempt<12;attempt++){
    const health=await r.json();last=String(health.version??'missing version');
    if(health.status==='ok'&&health.service==='ambern-agent'&&health.runtime==='cloudflare-workers'&&health.version===expected){
     const assets=await Promise.all(publicAssets.map(async([path,type,markers])=>{
-     const asset=await fetch(new URL('/widget/'+path,endpoint),{redirect:'error',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
-     if(!asset.ok||!asset.headers.get('content-type')?.startsWith(type))return false;
-     const body=await asset.text();return markers.every(marker=>body.includes(marker));
+     // Static HTML has a canonical extensionless URL. Follow its public redirect,
+     // as a browser does; these requests carry no cookie or authorization.
+     const asset=await fetch(new URL('/widget/'+path,endpoint),{redirect:'follow',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
+     if(new URL(asset.url).origin!==new URL(endpoint).origin||!asset.ok||!asset.headers.get('content-type')?.startsWith(type)){
+      console.warn('Public widget asset '+path+': HTTP '+asset.status+'; unexpected origin or content type.');return false;
+     }
+     const body=await asset.text(),valid=markers.every(marker=>body.includes(marker));
+     if(!valid)console.warn('Public widget asset '+path+': content markers missing.');
+     return valid;
     }));
     if(assets.every(Boolean)){
      console.log('Production health and public widget installation assets verified: ambern-agent '+expected+' (Cloudflare Workers).');process.exit(0);
