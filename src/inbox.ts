@@ -6,10 +6,12 @@ import {configuredServices,type Env} from './worker.ts';
 import {durableAgencyEnvironment} from './agency-runtime.ts';
 import type {CalendarNamespace,CalendarStorage} from './google-calendar.ts';
 import {SupabaseRepository} from './repository.ts';
+import {orderInboxMessages} from './inbox-order.ts';
 
 type Row={id:string;text:string;attachment:Attachment|null;transcript?:string;classification?:MediaResult['classification'];error_code?:string;status:string};
 type Pending={contact:string;first:number;last:number};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const requestUUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export const inboxName=(env:Env,contact:string)=>JSON.stringify([env.ORGANIZATION_ID,env.AGENT_ID,contact]);
 export function batchDeadline(first:number,last:number){return Math.min(last+5000,first+20000);}
@@ -40,7 +42,7 @@ export async function inboxRoute(req:Request,env:Env):Promise<Response>{
   const parsed=new Request(req.url,{method:'POST',headers:req.headers,body:Buffer.concat(chunks)}),form=await parsed.formData();
   if([...form.keys()].some(k=>!['conversation_id','request_id','message','file'].includes(k)))throw new AppError('unknown_field',400);
   const conversation=form.get('conversation_id'),request=form.get('request_id');
-  if(typeof conversation!=='string'||!uuid.test(conversation)||typeof request!=='string'||!uuid.test(request))throw new AppError('invalid_conversation',400);
+  if(typeof conversation!=='string'||!uuid.test(conversation)||typeof request!=='string'||!requestUUID.test(request))throw new AppError('invalid_conversation',400);
   const contact='web-'+sid+'-'+conversation,ns=(env as unknown as {CONVERSATION_INBOX?:CalendarNamespace}).CONVERSATION_INBOX;
   if(!ns)throw new AppError('inbox_not_configured',503);
   form.delete('conversation_id');form.set('contact',contact);
@@ -69,7 +71,7 @@ export class ConversationInbox {
  private async enqueue(req:Request){
   if(this.erased||await this.ctx.storage.get('inbox-erased'))throw new AppError('conversation_deleted',409);
   const form=await req.formData(),contact=form.get('contact'),id=form.get('request_id'),text=form.get('message')??'',file=form.get('file');
-  if(typeof contact!=='string'||!/^web-[a-f0-9-]{36}-[a-f0-9-]{36}$/i.test(contact)||typeof id!=='string'||!uuid.test(id)||typeof text!=='string'||text.length>4000||(!text.trim()&&!file))throw new AppError('invalid_input',400);
+  if(typeof contact!=='string'||!/^web-[a-f0-9-]{36}-[a-f0-9-]{36}$/i.test(contact)||typeof id!=='string'||!requestUUID.test(id)||typeof text!=='string'||text.length>4000||(!text.trim()&&!file))throw new AppError('invalid_input',400);
   const pinned=await this.ctx.storage.get<string>('inbox:contact');if(pinned&&pinned!==contact)throw new AppError('request_conflict',409);
   await this.ctx.storage.put('inbox:contact',contact);
   const minute=Math.floor(Date.now()/60000),quota=await this.ctx.storage.get<{minute:number;count:number}>('inbox:quota');
@@ -115,7 +117,7 @@ export class ConversationInbox {
      if(row.attachment.kind!=='audio'||media.error)handoff=media;
     }
     if(this.erased||await this.ctx.storage.get('inbox-erased'))return;
-    const text=groupedText(taken.rows);if(text.length>4000)handoff={classification:'unknown',error:'batch_too_long'};
+    const text=groupedText(orderInboxMessages(taken.rows));if(text.length>4000)handoff={classification:'unknown',error:'batch_too_long'};
     const input:Input={request_id:batch.id,contact:pending.contact,message:handoff?'Anexo recebido para conferência humana.':text};
     if(handoff){const start=await repo.begin(input);run=start.run_id;if(start.status!=='completed')await repo.finish(run,attachmentHandoff(handoff),'handoff','attachment-policy-v1',{},start.memory);}
     else {const result=await respond(input,repo,provider);run=result.run_id;}

@@ -1,8 +1,10 @@
-# Ambern Agent — v0.18.4
+# Ambern Agent — v0.19.1
 
 Fundação TypeScript para recepcionistas multi-tenant. Primeiro tenant: Clínica Aurora fictícia.
 
 ## Estado atual
+
+Playground com agrupamento durável de mensagens, transcrição de áudio e anexos privados. A revisão 0.19.1 libera envios em sequência enquanto aguarda a rede, preserva a ordem de digitação e mantém retries pelo mesmo identificador. Painel com clientes, consultas realizadas e retornos para revisão. Guia: [docs/INBOX_MEDIA_CLIENTS.md](docs/INBOX_MEDIA_CLIENTS.md).
 
 Recuperação de inferência no playground: respostas truncadas/vazias/JSON inválido, indisponibilidade, timeout ou endpoint ausente admitem alternativas gratuitas verificadas (Gemma 4 31B e 26B A4B) para um modelo principal gratuito. Até quatro chamadas HTTP contando uma negociação de compatibilidade, duas alternativas concretas e 30 segundos totais por completion. Cada alternativa tem até 12 segundos e recebe o mesmo contexto, com as credenciais da própria clínica. Uma cadeia já executada não é repetida pelo retry externo. Integrações exibe modelos de recuperação e a última recuperação. Não resolver saldo/quota/chave/política trocando modelos; manter validação, consentimento e idempotência das ferramentas.
 
@@ -72,7 +74,7 @@ Seed é idempotente e não altera configuração existente. Usuários autenticad
 - O playground usa diálogo contextual com ferramentas de agenda. O fluxo legado do WhatsApp continua com respostas controladas até a fase de ativação do novo agente.
 - Reconhecimento local de urgência é um conjunto inicial de palavras, não triagem clínica validada. Nenhuma operação clínica real está habilitada.
 - Histórico limita-se a 12 mensagens de execuções concluídas. Nome, especialidade e preferência ficam em memória estruturada; resumo livre ainda não existe.
-- Handoff pausa a conversa no banco; não notifica atendente externamente nem oferece painel ainda.
+- Handoff pausa a conversa no banco e permite intervenção pelo painel. O novo fluxo completo de agrupamento/mídia permanece no playground até a validação do Evolution.
 - A API administrativa retorna HTTP 409 em conflito. O canal WhatsApp serializa mensagens por conversa com Durable Objects; ainda não há recuperação automática de execuções interrompidas.
 - Rate limit é local ao processo e compartilhado por token: 30 chamadas/minuto.
 - No playground, recuperação limitada no gateway para modelos gratuitos; provedores sem cadeia gerenciada mantêm retry único de interpretação para falha transitória. Sem repetir limites de uso ou mutações. Provider OpenAI implementado, mas não testado com conta real.
