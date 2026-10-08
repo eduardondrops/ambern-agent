@@ -96,6 +96,43 @@ function localPlan(message:string,c:TurnContext,now:number):TurnPlan|null {
   if(time&&day)return {intent:'answer',day,time};
  }
  const phone=normalizePhone(message);if(phone&&!c.patient)return {intent:'answer',phone};
+ return routinePlan(message,c,now);
+}
+
+// Clear administrative answers do not require a generative intent call. Consume
+// the whole phrase; ambiguous/negated/compound requests keep contextual inference.
+function routinePlan(message:string,c:TurnContext,now:number):TurnPlan|null {
+ const text=normalize(message).replace(/\s+/g,' ').replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,!.]?(?:\s+|$)/,'').replace(/[, ]+por favor$/,'');
+ const service=(value:string)=>{const matches=c.clinic.services.filter(s=>normalize(s)===value||(value.length>=4&&normalize(s).split(' ').includes(value)));return matches.length===1?matches[0]:undefined;};
+ const when=(value:string):Slots|null=>{
+  const part=value.replace(/^(?:para|pra|no dia|dia|na|no)\s+/,'');
+  const wholeDay=naturalDate(part,now);if(wholeDay)return {day:wholeDay,...(periodPreference(part)?{period:periodPreference(part)}:{})};
+  const m=part.match(/^(.+?)\s+(?:as?|pelas)\s*(.+)$/),day=m&&naturalDate(m[1]!,now),time=m&&naturalTime(m[2]!);
+  return day&&time?{day,time}:null;
+ };
+ const details=(value:string):Slots|null=>{
+  if(!value)return {};
+  const clean=value.replace(/^(?:de|com)\s+/,''),exact=service(clean);if(exact)return {service:exact};
+  const temporal=when(clean);if(temporal)return temporal;
+  const m=clean.match(/^(.+?)\s+((?:para|pra|no dia|na|no)\s+.+)$/),chosen=m&&service(m[1]!),date=m&&when(m[2]!);
+  return chosen&&date?{service:chosen,...date}:null;
+ };
+ const create=text.match(/^(?:(?:eu )?(?:quero|queria|gostaria(?: de)?|preciso(?: de)?|desejo)|pode|podemos|conseguimos)?\s*(?:marcar|agendar)(?:\s+(?:uma|a|minha))?(?:\s+consulta)?(?:\s+(.+))?$/);
+ if(create){const fields=details(create[1]??'');if(fields)return {intent:'book',...fields};}
+ const move=text.match(/^(?:(?:eu )?(?:quero|queria|gostaria de|preciso)\s+)?remarcar(?:\s+(?:a|minha|a minha)\s+consulta)?(?:\s+(.+))?$/);
+ if(move){const fields=move[1]?when(move[1]):{};if(fields)return {intent:c.booking?.draft?.kind==='create'||c.booking?.draft?.kind==='move'?'answer':'move',...fields};}
+ if(/^(?:cancelar|cancela|desmarcar|desmarca)(?:\s+(?:a|minha|a minha))?\s+consulta$/.test(text))return {intent:'cancel'};
+ if(/^(?:quero ver |ver )?minhas? consultas?$/.test(text))return {intent:'list'};
+ if(c.task==='book'||c.booking?.draft?.kind==='create'){
+  const exact=service(text);if(exact)return {intent:'answer',service:exact};
+ }
+ if((c.task==='book'||c.booking?.draft)&&!c.booking?.selection){const temporal=when(text);if(temporal)return {intent:'answer',...temporal};}
+ if(!c.patient&&!c.candidate){
+  const explicit=message.trim().match(/^(?:meu nome [eé]|me chamo|sou(?: a| o)?)\s+([\p{L}][\p{L} .'’-]{1,79}?)[.!]?$/iu)?.[1];
+  const answeringName=!!c.intake.phone&&!c.intake.name;
+  const bare=answeringName&&/^[\p{L}][\p{L} .'’-]{1,79}$/u.test(message.trim())&&(message.trim().split(/\s+/).length===1||/^[\p{Lu}]/u.test(message.trim()))&&!/\b(?:nao|sim|quero|preciso|convenio|particular|retorno|consulta|cancelar|remarcar|marcar|agendar|obrigad[ao]|espera|aguarde|oi|ola|dor|exame|receita|medicamento)\b/.test(text)&&!clinicalAdviceRequest(message);
+  if(explicit||bare)return {intent:'answer',name:(explicit??message).trim()};
+ }
  return null;
 }
 

@@ -42,9 +42,11 @@ async function sendInbox(message,file,retry){
  finally{requestPending--;setBusy(busy);renderSendState();if(selected===conversationId&&!paused)textarea.focus();}
 }
 function scheduleInboxPoll(snapshot){clearTimeout(inboxPoll);if($('app-view').hidden)return;
- const waiting=(snapshot.inbox||[]).filter(r=>r.status==='queued'||r.status==='processing');
- inboxStateLabel=waiting.length?(waiting.some(r=>r.status==='processing')?'Analisando mensagens…':'Agrupando mensagens · pausa de 5 s'):'';if(!busy&&!paused)$('state-label').textContent=inboxStateLabel||'Pronto para conversar';
- inboxPoll=setTimeout(async()=>{if($('app-view').hidden||document.hidden){scheduleInboxPoll({});return;}try{await refresh();}catch(e){notice(e.message);inboxPoll=setTimeout(()=>refresh().catch(()=>{}),5000);}},waiting.length?1500:5000);
+ const waiting=(snapshot.inbox||[]).filter(r=>r.status==='queued'||r.status==='processing'),pending=(snapshot.runs||[]).some(r=>r.status==='pending'),selected=conversationId,agency=globalThis.ambernAgencyID||'primary';
+ inboxStateLabel=waiting.length||pending?(pending||waiting.some(r=>r.status==='processing')?'Analisando mensagens…':'Agrupando mensagens · pausa de 5 s'):'';if(!busy&&!paused)$('state-label').textContent=inboxStateLabel||'Pronto para conversar';
+ const current=()=>!$('app-view').hidden&&selected===conversationId&&agency===(globalThis.ambernAgencyID||'primary');
+ const poll=async()=>{if(!current())return;if(document.hidden){inboxPoll=setTimeout(poll,5000);return;}try{await refresh();}catch(e){if(current()){notice(e.message);inboxPoll=setTimeout(poll,5000);}}};
+ inboxPoll=setTimeout(poll,waiting.length||pending?1500:5000);
 }
 $('attach-button').addEventListener('click',()=>$('attachment').click());
 $('attachment').addEventListener('change',()=>{const f=$('attachment').files[0];if(f&&f.size>6*1024*1024){$('attachment').value='';notice('O anexo deve ter até 6 MB.');return;}$('attachment-name').textContent=f?f.name:'Textos, áudios, imagens ou PDF · até 6 MB';});

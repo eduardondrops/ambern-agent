@@ -5,7 +5,7 @@ import {ChatProvider} from '../src/provider.ts';
 import {AppError} from '../src/core.ts';
 function fixture(){
  const data=new Map<string,unknown>();
- const storage={async put<T>(key:string,value:T){data.set(key,structuredClone(value));},async delete(key:string){return data.delete(key);}};
+ const storage={async get<T>(key:string){return structuredClone(data.get(key)) as T|undefined;},async put<T>(key:string,value:T){data.set(key,structuredClone(value));},async delete(key:string){return data.delete(key);}};
  return {data,storage};
 }
 test('tracking stores safe refusal metadata, never upstream body, prompt or credential',async()=>{
@@ -48,3 +48,14 @@ test('exhausted recovery stores only safe attempts and failure categories',async
  assert.equal(error.attempts,2);assert.equal(error.fallback_attempted,true);assert.equal(error.retry_managed,true);
  assert.doesNotMatch(JSON.stringify([...data]),/private-key|private patient/);
 });
+
+test('a real rate limit cools down across wrapper restarts without extending the failure clock',async()=>{
+ const {storage,data}=fixture();let calls=0,time=Date.parse('2026-10-08T19:01:00Z');
+ const upstream={async complete(){calls++;if(calls===1)throw new AppError('provider_rate_limited',503);return {text:'ok',model:'configured',usage:{}};}};
+ await assert.rejects(trackedProvider(upstream,storage,()=>time).complete([]),/provider_rate_limited/);
+ const recorded=structuredClone(data.get('last-llm-error'));
+ for(let i=0;i<3;i++){time+=15000;await assert.rejects(trackedProvider(upstream,storage,()=>time).complete([]),/provider_rate_limited/);}
+ assert.equal(calls,1);assert.deepEqual(data.get('last-llm-error'),recorded);
+ time+=15000;assert.equal((await trackedProvider(upstream,storage,()=>time).complete([])).text,'ok');assert.equal(calls,2);assert.equal(data.has('last-llm-error'),false);
+});
+
