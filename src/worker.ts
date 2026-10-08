@@ -103,7 +103,7 @@ export default {
     const rootEnv=env;
     if(path.startsWith('/widget/')||path.startsWith('/api/widget/'))return widgetRoute(request,rootEnv);
     if (path === '/health' && request.method === 'GET') {
-      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.20.0'}, {headers: {'Cache-Control': 'no-store'}});
+      return Response.json({status: 'ok', service: 'ambern-agent', runtime: 'cloudflare-workers', version: '0.20.1'}, {headers: {'Cache-Control': 'no-store'}});
     }
     if (path === '/webhooks/evolution') return receiveWebhook(request,env,(env as unknown as {WHATSAPP_CONVERSATIONS?:ConversationNamespace}).WHATSAPP_CONVERSATIONS);
     if (env.ENABLE_AGENT_TEST_ENDPOINT === 'true') {

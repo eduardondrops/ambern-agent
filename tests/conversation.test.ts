@@ -18,6 +18,18 @@ test('indefinite uma in an appointment request is never extracted as one oclock'
  }
  assert.equal((await planTurn('Gostaria uma consulta às uma da tarde',context,provider,now())).time,'13:00');
 });
+
+test('greeting plus a clear booking request and grouped opening messages bypass intent inference',async()=>{
+ const clinic=clinicConfig(undefined,'test-calendar'),context:TurnContext={history:[],intake:{},request:{},clinic};let calls=0;
+ const blocked:Provider={async complete(){calls++;throw new AppError('provider_rate_limited',503);}};
+ for(const message of ['Boa tarde gostaria de marcar uma consulta.','Bom dia! Quero agendar uma consulta, por favor.','Oi\nQuero marcar uma consulta\nna terça-feira às 15h']){
+  const plan=await planTurn(message,context,blocked,now());assert.equal(plan.intent,'book');
+  if(message.includes('terça')){assert.equal(plan.day,'2026-10-06');assert.equal(plan.time,'15:00');}
+ }
+ assert.equal(calls,0);
+ for(const message of ['Boa tarde, não quero marcar uma consulta.','Quero marcar uma consulta e cancelar outra.','Quero marcar uma consulta para terça ou sexta.'])await assert.rejects(planTurn(message,context,blocked,now()),/provider_rate_limited/);
+ assert.equal(calls,3);
+});
 function fixture(clock=now){
  const data=new Map<string,unknown>(),patients=new Map<string,Patient>(),events=new Map<string,Appointment>(),plans=new Map<string,unknown>(),prompts:Message[][]=[];
  const storage={async get<T>(k:string){return structuredClone(data.get(k)) as T|undefined;},async put<T>(k:string,v:T){data.set(k,structuredClone(v));},async delete(k:string){return data.delete(k);},async setAlarm(){}};
@@ -31,6 +43,21 @@ function fixture(clock=now){
  const register=()=>send('Sou a Lia, 11999990001, particular. Quero geral na segunda às 15h.',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda',time:'15h'});
  return {send,register,events,patients,prompts,provider,clinic,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
 }
+
+test('standard intake and scheduling continue on rate limits, with real tool proposals and separate explicit approvals',async()=>{
+ const f=fixture();let planning=0;
+ f.provider.complete=async(_messages,options)=>{if(options?.schemaName==='secretary_plan')planning++;throw new AppError('provider_rate_limited',503);};
+ assert.match((await f.send('Boa tarde gostaria de marcar uma consulta.')).reply,/telefone.*DDD/);
+ assert.match((await f.send('11999990044')).reply,/chama/);
+ assert.match((await f.send('Rafaela Monteiro')).reply,/convênio|particular/);
+ await f.send('particular');await f.send('Clínica geral');
+ const proposal=await f.send('terça-feira às 15h');assert.match(proposal.reply,/06\/10\/2026.*15:00.*Posso confirmar/);assert.equal(f.writes(),0);
+ await f.send('Sim, pode confirmar');assert.equal(f.writes(),1);assert.equal([...f.events.values()][0]!.name,'Rafaela Monteiro');
+ const moved=await f.send('Quero remarcar para quinta-feira às 09h');assert.match(moved.reply,/08\/10\/2026.*09:00.*Posso confirmar/);assert.equal(f.writes(),1);
+ await f.send('Sim confirma');assert.equal(f.writes(),2);assert.equal([...f.events.values()][0]!.start,'2026-10-08T09:00:00-03:00');
+ const cancelled=await f.send('Cancelar minha consulta');assert.match(cancelled.reply,/confirma.*cancelamento/);assert.equal(f.deletes(),0);
+ await f.send('Sim');assert.equal(f.deletes(),1);assert.equal(planning,0);
+});
 test('natural multi-field intake creates a proposal in one turn, history keeps original wording, mutations need explicit consent',async()=>{
  const f=fixture();assert.match((await f.register()).reply,/Posso confirmar/);assert.equal(f.patients.size,1);assert.equal(f.writes(),0);
  const id=randomUUID();const result=await f.send('sim, pode marcar por favor',undefined,'session',id);assert.match(result.reply,/confirmada/);assert.equal(f.writes(),1);assert.deepEqual(await f.send('sim, pode marcar por favor',undefined,'session',id),result);
@@ -371,3 +398,4 @@ test('exhausted model recovery cannot multiply through planTurn or mutate the ex
  await assert.rejects(f.send('terça às 16h, podemos mudar?'),/provider_unavailable/);
  assert.equal(calls,3);assert.equal(f.writes(),1);assert.equal(f.deletes(),0);assert.deepEqual([...f.events.values()][0],event);assert.equal(f.patients.size,1);
 });
+

@@ -16,11 +16,11 @@ class Element {
 }
 function ui(){
  const elements=new Map<string,Element>(),get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
- const requests:{body:FormData;resolve:(r:Response)=>void;reject:(e:Error)=>void}[]=[],notices:string[]=[];
- const context=createContext({$:get,document:{createElement:()=>new Element(),hidden:false},window:{addEventListener(){}},FormData,File,Blob,AbortSignal,crypto:{randomUUID},conversationId:randomUUID(),ambernAgencyID:'primary',paused:false,busy:false,requestPending:0,textarea:get('message'),notice:(s:string)=>notices.push(s),errorText:(s:string)=>s,refresh:async()=>({inbox:[]}),setBusy(){},setTimeout:()=>0,clearTimeout(){},fetch:(_url:string,opts:{body:FormData})=>new Promise<Response>((resolve,reject)=>requests.push({body:opts.body,resolve,reject})),navigator:{},MediaRecorder:undefined});
+ const requests:{body:FormData;resolve:(r:Response)=>void;reject:(e:Error)=>void}[]=[],notices:string[]=[],timers:{fn:()=>Promise<void>|void;delay:number}[]=[];
+ const context=createContext({$:get,document:{createElement:()=>new Element(),hidden:false},window:{addEventListener(){}},FormData,File,Blob,AbortSignal,crypto:{randomUUID},conversationId:randomUUID(),ambernAgencyID:'primary',paused:false,busy:false,requestPending:0,textarea:get('message'),notice:(s:string)=>notices.push(s),errorText:(s:string)=>s,refresh:async()=>({inbox:[]}),setBusy(){},setTimeout:(fn:()=>Promise<void>|void,delay:number)=>{timers.push({fn,delay});return timers.length;},clearTimeout(){},fetch:(_url:string,opts:{body:FormData})=>new Promise<Response>((resolve,reject)=>requests.push({body:opts.body,resolve,reject})),navigator:{},MediaRecorder:undefined});
  new Script(inboxUIJS).runInContext(context);
  const run=(s:string)=>new Script(s).runInContext(context);
- return {context,get,requests,notices,run};
+ return {context,get,requests,notices,timers,run};
 }
 test('composer submits a burst while network responses are pending; uncertain retry retains its request ID',async()=>{
  const f=ui();f.get('message').value='Oi';const first=f.run("sendInbox('Oi')");f.get('message').value='Quero marcar';const second=f.run("sendInbox('Quero marcar')");assert.equal(f.requests.length,2);assert.equal(f.context.requestPending,2);
@@ -48,4 +48,23 @@ test('stable history keeps audio DOM intact and changed history preserves a read
 test('media provider refusal retains a controlled diagnostic and never rotates around quota or credit errors',async()=>{
  const bytes=Buffer.from('%PDF-1.7 fixture'),file=attachmentInfo(bytes,'document.pdf','application/pdf');
  for(const [status,expected] of [[401,'provider_invalid_key'],[402,'provider_insufficient_credits'],[403,'provider_permission_denied'],[429,'provider_rate_limited']] as const){let calls=0;const result=await analyzeMedia(file,bytes,{OPENROUTER_API_KEY:'fixture'},async()=>{calls++;return Response.json({error:{message:'private upstream text'}},{status});});assert.equal(calls,1);assert.equal(result.error,expected);assert.equal(result.classification,'unknown');assert.ok(!JSON.stringify(result).includes('private upstream text'));}
+});
+
+test('history polling survives consecutive network failures and stops callbacks for an old conversation',async()=>{
+ const f=ui();let calls=0;
+ f.context.refresh=async()=>{calls++;if(calls<=2)throw Error('network unavailable');f.run("scheduleInboxPoll({runs:[{status:'failed'}],inbox:[]})");return {};};
+ f.run("scheduleInboxPoll({runs:[{status:'pending'}],inbox:[]})");assert.equal(f.timers.at(-1)!.delay,1500);
+ await f.timers.at(-1)!.fn();assert.equal(f.timers.at(-1)!.delay,5000);
+ await f.timers.at(-1)!.fn();assert.equal(f.timers.at(-1)!.delay,5000);
+ await f.timers.at(-1)!.fn();assert.equal(calls,3);assert.equal(f.get('state-label').textContent,'Pronto para conversar');
+ f.context.conversationId=randomUUID();await f.timers.at(-1)!.fn();assert.equal(calls,3);
+});
+
+test('a pending execution renders neutral progress instead of a failure requiring manual refresh',async()=>{
+ const f=ui(),script=await playgroundAsset('/playground.js')!.text();
+ Object.assign(f.context,{messages:f.get('messages'),renderSignature:'',assistantLabel:'ANA',welcome(){},bubble(){},originalMessage(){},refreshVersion:0});
+ new Script(script.slice(script.indexOf('function render(snapshot)'),script.indexOf('async function showApp'))).runInContext(f.context);
+ f.context.snapshot={state:'active',memory:{},runs:[{id:randomUUID(),request_id:randomUUID(),status:'pending',input:'test',created_at:'2026-10-08T19:01:13Z'}]};
+ f.run('render(snapshot)');const progress=f.get('messages').children.find(c=>c.className==='group-state');
+ assert.match(progress!.textContent,/atualiza automaticamente/);assert.doesNotMatch(progress!.textContent,/Atualize|pendente/);assert.equal(f.timers.at(-1)!.delay,1500);
 });

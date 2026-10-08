@@ -52,7 +52,7 @@ function render(snapshot){
  if(!batches.has(run.request_id))bubble('user',run.input,'VOCÊ · '+time);
  if(run.reply)bubble('assistant',run.reply,assistantLabel+' · '+time);
  if(run.status==='failed')bubble('system',errorText(run.error_code),'MENSAGEM NÃO CONCLUÍDA');
- if(run.status==='pending')bubble('system','Processamento pendente. Atualize o histórico em alguns instantes.','AGUARDANDO');
+ if(run.status==='pending'){const progress=document.createElement('p');progress.className='group-state';progress.setAttribute('role','status');progress.textContent='Preparando sua resposta… O histórico atualiza automaticamente.';messages.append(progress);}
  }
  const m=snapshot.memory||{};
  $('memory-name').textContent=m.name||'Ainda não informado';$('memory-specialty').textContent=m.specialty||'Ainda não informada';$('memory-preference').textContent=m.preference||'Ainda não informada';
