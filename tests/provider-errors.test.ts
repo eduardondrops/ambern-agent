@@ -56,7 +56,7 @@ test('successful calls keep the configured schema and existing explicit model fa
   assert.equal(body.max_tokens,1200);
   return Response.json({choices:[{message:{content:' {"intent":"book"} '}}],model:'actual/free',usage:{prompt_tokens:5}});
  });
- assert.deepEqual(await p.complete([],{schema}),{text:'{"intent":"book"}',model:'actual/free',usage:{prompt_tokens:5}});
+ const result=await p.complete([],{schema});assert.deepEqual({text:result.text,model:result.model,usage:result.usage},{text:'{"intent":"book"}',model:'actual/free',usage:{prompt_tokens:5}});assert.equal(result.telemetry?.http_requests,1);
 });
 
 test('a named structured-format refusal negotiates once, preserving models and the shared deadline',async()=>{
@@ -104,3 +104,4 @@ test('a nested provider format refusal can negotiate without persisting its priv
  });
  assert.equal((await p.complete([],{schema:{type:'object'}})).text,'{"intent":"book"}');assert.equal(calls,2);
 });
+

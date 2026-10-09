@@ -41,8 +41,23 @@ function fixture(clock=now){
  const secretary=new ConversationalSecretary(storage,{async patient(phone,name,insurance){if(!patients.has(phone)&&name)patients.set(phone,{id:randomUUID(),phone,name,insurance:insurance!});return patients.get(phone)??null;}},clinic,'tenant',provider,make,clock);
  const send=(message:string,plan?:unknown,contact='session',request_id=randomUUID())=>{if(plan){const p=plan as Record<string,unknown>;for(const k of ['service','insurance','professional','period'])if(p[k]!==undefined)p[k+'_text']=message;plans.set(message,p);}return secretary.handle({message,contact,request_id},{},version);};
  const register=()=>send('Sou a Lia, 11999990001, particular. Quero geral na segunda às 15h.',{intent:'book',name:'Lia',phone:'11999990001',insurance:false,service:'Clínica geral',date:'segunda',time:'15h'});
- return {send,register,events,patients,prompts,provider,clinic,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
+ return {send,register,events,patients,prompts,provider,clinic,calendar,data,writes:()=>writes,deletes:()=>deletes,reads:()=>reads,unavailable(v:boolean){unavailable=v;},resume(){version++;}};
 }
+
+test('lost booking response is reconciled in the same turn without asking the patient to repeat or writing twice',async()=>{
+ const f=fixture(),write=f.calendar.write;let dispatches=0;
+ f.calendar.write=async(...args)=>{dispatches++;await write(...args);throw new AppError('booking_uncertain',503);};
+ await f.register();const result=await f.send('Sim confirma');assert.match(result.reply,/confirmada/);assert.equal(result.state,undefined);assert.equal(f.events.size,1);assert.equal(dispatches,1);
+});
+test('unverifiable booking pauses immediately for the team and retains the reconciliation journal',async()=>{
+ for(const readFailure of [false,true]){
+  const f=fixture();let dispatches=0;
+  f.calendar.write=async()=>{dispatches++;if(readFailure)f.calendar.get=async()=>{throw new AppError('calendar_unreachable',503);};throw new AppError('booking_uncertain',503);};
+  await f.register();const id=randomUUID(),result=await f.send('Sim confirma',undefined,'session',id);
+  assert.equal(result.state,'handoff');assert.match(result.reply,/equipe.*pausada/);assert.equal(dispatches,1);assert.equal(f.events.size,0);assert.ok([...f.data.keys()].some(k=>k.startsWith('booking-operation:')));
+  assert.deepEqual(await f.send('Sim confirma',undefined,'session',id),result);assert.equal(dispatches,1);
+ }
+});
 
 test('standard intake and scheduling continue on rate limits, with real tool proposals and separate explicit approvals',async()=>{
  const f=fixture();let planning=0;
@@ -103,9 +118,10 @@ test('handoff resume invalidates proposal and another session cannot consent to 
 });
 test('malformed model data, invented values and unknown fields cannot execute tools',async()=>{
  const c:TurnContext={history:[],intake:{},request:{},clinic:clinicConfig(undefined,'calendar')};
- for(const raw of [{intent:'book',service:'Neurologia',service_text:'pensar'},{intent:'answer',calendar_id:'other'},{intent:'confirm'},{intent:'answer',slot:2}]){
+ for(const raw of [{intent:'book',service:'Neurologia',service_text:'pensar'},{intent:'confirm'},{intent:'answer',slot:2}]){
   const result=await planTurn('preciso pensar melhor',c,{async complete(){return {text:JSON.stringify(raw),model:'mock',usage:{}};}},now());assert.equal(result.intent,'clarify');
  }
+ await assert.rejects(planTurn('preciso pensar melhor',c,{async complete(){return {text:'{"intent":"answer","calendar_id":"other"}',model:'mock',usage:{}};}},now()),/provider_invalid_response/);
 });
 test('generated conversational wording cannot invent successful booking or price; fallback does not fail the turn',async()=>{
  for(const raw of ['{"reply":"Consulta confirmada para você!"}','{"reply":"O valor é 500 reais."}','not json'])assert.equal(await speak('Qual é seu telefone com DDD?','phone','oi',[],{async complete(){return {text:raw,model:'mock',usage:{}};}}),'Qual é seu telefone com DDD?');

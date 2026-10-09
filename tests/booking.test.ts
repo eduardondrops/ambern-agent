@@ -62,7 +62,7 @@ test('discard and expired confirmations never write; date-only input offers free
 });
 test('unresolved write uncertainty never repeats an external mutation',async()=>{
  const f=fixture();await f.send('Agendar consulta dermatologia para amanhã às 15h');f.setUncertain();await assert.rejects(f.send('confirmo'));f.events.clear();
- assert.match((await f.send('confirmo'))!.reply,/resultado incerto/);assert.equal(f.writes(),1);
+ const unresolved=await f.send('confirmo');assert.match(unresolved!.reply,/resultado incerto/);assert.equal(unresolved!.state,'handoff');assert.equal(f.writes(),1);
 });
 
 test('notification hook runs only after confirmed creation and is replay safe',async()=>{

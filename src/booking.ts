@@ -89,7 +89,11 @@ export class BookingEngine {
    await this.storage.put(replayKey,{message:input.message,result});return result;
   };
   const complete=async(p:Proposal,a:Appointment)=>{
-   if(!same(a,p.target)||a.operation!==p.id)throw new AppError('booking_uncertain',503);
+   if(!same(a,p.target)||a.operation!==p.id){
+    const fields=['id','name','service','professional','procedure','procedure_name','insurance','insurance_name','operation'] as const;
+    await this.storage.put('last-calendar-error',{code:'booking_uncertain',status:200,method:'VERIFY',phase:'confirmation_mismatch',fields:fields.filter(k=>a[k]!==p.target[k]),time_mismatch:Date.parse(a.start)!==Date.parse(p.target.start)||Date.parse(a.end)!==Date.parse(p.target.end),at:new Date(this.now()).toISOString()}).catch(()=>undefined);
+    throw new AppError('booking_uncertain',503);
+   }
    await this.calendar.changed?.(p.draft.kind,a,p.draft.base);
    if(p.draft.kind==='create')await this.calendar.confirmed?.(a);
    state.appointment=a;if(clinic)state.appointments=[...(state.appointments??[]).filter(e=>e.id!==a.id),a];delete state.operation;
@@ -113,7 +117,7 @@ export class BookingEngine {
     const fresh=await this.handle({...input,request_id:randomUUID()},memory,{action:'update'});
     if(fresh){const result={...fresh,reply:'A conferência não encontrou a reserva anterior. Consultei a agenda novamente; é necessária uma nova confirmação. '+fresh.reply};await this.storage.put(replayKey,{message:input.message,result});return result;}
    }
-   return save('Existe uma alteração com resultado incerto. Não vou repetir nem criar outro evento. Solicite atendimento humano para conferir a agenda.');
+   return save('Existe uma alteração com resultado incerto. Não vou repetir nem criar outro evento. Vou encaminhar à equipe para conferir a agenda; a IA ficará pausada.','handoff');
   }
   if(clinic&&/^(minhas consultas|minha consulta|ver consultas|ver consulta)$/.test(text)){
    await this.calendar.ready();const live:Appointment[]=[];

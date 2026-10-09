@@ -7,8 +7,8 @@ export class AppError extends Error {
   constructor(public code: string, public status = 500, public run_id?:string) { super(code); }
 }
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
-export type Completion = { text: string; model: string; usage: Record<string, unknown>; recovery?:{attempts:number;fallback_used:boolean;compatibility_changed:boolean;previous_error:string} };
-export type CompletionOptions={schema?:Record<string,unknown>;schemaName?:string};
+export type Completion = { text: string; model: string; usage: Record<string, unknown>; telemetry?:{http_requests:number;latency_ms:number}; recovery?:{attempts:number;fallback_used:boolean;compatibility_changed:boolean;previous_error:string} };
+export type CompletionOptions={schema?:Record<string,unknown>;schemaName?:string;validate?:(value:Record<string,unknown>)=>boolean};
 export interface Provider { complete(messages: Message[],options?:CompletionOptions): Promise<Completion> }
 export type Start = { status: string; run_id: string; reply?: string; ai_enabled?: boolean; facts?: unknown; history?: Message[]; memory?: Memory; catalog?: unknown; control_version?:number;operator_notes?:string[] };
 export interface Repository {
@@ -83,3 +83,4 @@ export async function respond(input: Input, repo: Repository, provider: Provider
     throw error;
   }
 }
+
