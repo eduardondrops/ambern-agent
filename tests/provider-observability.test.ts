@@ -33,7 +33,7 @@ test('successful recovery is recorded without content and retained across ordina
  const {data,storage}=fixture();let calls=0;
  const gateway=new ChatProvider({provider:'openrouter',model:'primary:free',key:'private-key',recoveryModels:[{model:'peer:free',format:'json_object'}]},async()=>++calls===1?Response.json({choices:[{finish_reason:'length',message:{content:'private incomplete'}}]}):Response.json({model:'peer',choices:[{message:{content:'{"reply":"private answer"}'}}]}));
  const tracked=trackedProvider(gateway,storage);
- await tracked.complete([{role:'user',content:'private prompt'}],{schema:{type:'object'},schemaName:'secretary_reply'});
+ await tracked.complete([{role:'user',content:'private prompt'}],{schema:{type:'object'},schemaName:'response'});
  const recovery=data.get('last-llm-recovery') as Record<string,unknown>;
  assert.equal(recovery.model,'peer');assert.equal(recovery.attempts,2);assert.equal(recovery.fallback_used,true);assert.equal(recovery.previous_error,'provider_truncated_response');
  await tracked.complete([],{schema:{type:'object'}});

@@ -192,7 +192,7 @@ export class GoogleCalendarConnection {
  private async eventRequest(path:string,method='GET',body?:unknown,etag?:string,calendar=this.env.GOOGLE_CALENDAR_ID!):Promise<any>{
   // Authentication errors precede the write; they are not an uncertain mutation.
   const access=await this.access();let r:Response;
-  try{r=await this.transport('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendar)+'/events'+path,{method,headers:{Authorization:'Bearer '+access,'Content-Type':'application/json',...(etag?{'If-Match':etag}: {})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch{throw new AppError(method==='GET'?'calendar_unreachable':'booking_uncertain',503);}
+  try{r=await this.transport('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendar)+'/events'+path,{method,headers:{Authorization:'Bearer '+access,'Content-Type':'application/json',...(etag?{'If-Match':etag}: {})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch{const code=method==='GET'?'calendar_unreachable':'booking_uncertain';await this.ctx.storage.put('last-calendar-error',{code,status:0,method,phase:'transport',at:new Date().toISOString()}).catch(()=>undefined);throw new AppError(code,503);}
   if(method==='GET'&&(r.status===404||r.status===410))return null;
   if(!r.ok){
    const failure=await r.json().catch(()=>({})) as any;
@@ -200,10 +200,10 @@ export class GoogleCalendarConnection {
    const disabled=reasons.some(reason=>['accessNotConfigured','SERVICE_DISABLED'].includes(reason));
    const code=disabled?'calendar_api_disabled':r.status===401?'calendar_reconnect_required':r.status===403?'calendar_permission_denied':[409,412].includes(r.status)?'booking_conflict':r.status===400||r.status===422?'calendar_write_rejected':r.status===404||r.status===410?'calendar_event_not_found':method==='GET'?'calendar_query_failed':'booking_uncertain';
    // Enum/status only. Never store upstream messages, payloads, event IDs or tokens.
-   await this.ctx.storage.put('last-calendar-error',{code,status:r.status,method,at:new Date().toISOString()});
+   await this.ctx.storage.put('last-calendar-error',{code,status:r.status,method,phase:'http_rejection',at:new Date().toISOString()}).catch(()=>undefined);
    throw new AppError(code,[409,412].includes(r.status)?409:r.status===403?403:503);
   }
-  try{return r.status===204?null:await r.json();}catch{throw new AppError(method==='GET'?'calendar_invalid_response':'booking_uncertain',502);}
+  try{return r.status===204?null:await r.json();}catch{const code=method==='GET'?'calendar_invalid_response':'booking_uncertain';await this.ctx.storage.put('last-calendar-error',{code,status:r.status,method,phase:'unreadable_response',at:new Date().toISOString()}).catch(()=>undefined);throw new AppError(code,502);}
  }
  private decodeAppointment(event:any,owner:string):Appointment|null {
   if(!event||event.status==='cancelled')return null;
@@ -242,7 +242,7 @@ export class GoogleCalendarConnection {
   try{
    this.env=await durableAgencyEnvironment(this.ctx.storage,this.baseEnv,req);
    this.activeClinic=await this.clinic();
-   if(action==='/llm-status')return json({...await this.ctx.storage.get<{model:string;at:string}>('last-llm-model'),last_error:await this.ctx.storage.get('last-llm-error')??null,last_recovery:await this.ctx.storage.get('last-llm-recovery')??null});
+   if(action==='/llm-status')return json({...await this.ctx.storage.get<{model:string;at:string}>('last-llm-model'),last_error:await this.ctx.storage.get('last-llm-error')??null,last_recovery:await this.ctx.storage.get('last-llm-recovery')??null,metrics:await this.ctx.storage.get('llm-metrics')??null});
    if(action==='/operations'){
     await this.backfill();await this.operations().tick();await this.schedule();return json({...await this.operations().snapshot(),pending_deletions:await this.privacy().pending()});
    }

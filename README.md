@@ -34,6 +34,14 @@ Implementados: API local protegida, gateway OpenRouter/OpenAI, classificação d
 
 M1 validado localmente e no Cloudflare. Webhook Evolution implantado e resposta real no WhatsApp confirmada pelo usuário em 29/09/2026. A versão 0.2.0 registra essa base funcional de texto. Playground e Google Calendar foram adicionados em versões posteriores; áudio e ativação do novo fluxo operacional no Evolution permanecem pendentes. Consulte STATUS.md para o estado atual e os limites da validação.
 
+## Confiabilidade e diagnóstico
+
+Auditoria e correções v0.20.2: [RELIABILITY_AUDIT.md](docs/RELIABILITY_AUDIT.md).
+Integrações mostra chamadas do diálogo por clínica, origem disponível do limite
+e horário de nova tentativa. Franquia diária não garante capacidade por minuto
+nem substitui saldo. Resultado incerto da agenda é conferido sem repetir escrita;
+se não puder ser verificado, o atendimento é encaminhado e pausado.
+
 ## Executar
 
 Requer Node.js 24 e npm.

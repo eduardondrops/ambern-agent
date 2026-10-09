@@ -44,9 +44,26 @@ export type ProviderDiagnostic={
  attempts?:number;
  fallback_attempted?:boolean;
  retry_managed?:boolean;
+ latency_ms?:number;
+ rate_limit_source?:'platform'|'upstream'|'unknown';
+ retry_after_ms?:number;
+ rate_limit_limit?:number;
+ rate_limit_remaining?:number;
 };
 export class ProviderError extends AppError {
  constructor(code:string,public readonly diagnostic:ProviderDiagnostic){super(code,503);}
+}
+// Headers/controlled categories only: never persist the upstream message or provider payload.
+export function rateLimitDiagnostic(status:number,headers:Headers,metadata:unknown,now=Date.now()):Partial<ProviderDiagnostic>{
+ if(status!==429)return {};
+ const numeric=(key:string)=>{const s=headers.get(key);return s&&/^\d{1,12}$/.test(s)?Number(s):undefined;};
+ const limit=numeric('x-ratelimit-limit'),remaining=numeric('x-ratelimit-remaining'),reset=numeric('x-ratelimit-reset');
+ const m=metadata&&typeof metadata==='object'&&!Array.isArray(metadata)?metadata as Record<string,unknown>:{};
+ const hint=headers.get('retry-after');
+ const retry=hint&&/^\d+(?:\.\d+)?$/.test(hint)?Number(hint)*1000:hint?Date.parse(hint)-now:undefined;
+ const resetMs=reset!==undefined?(reset>1e12?reset:reset*1000)-now:undefined;
+ const wait=[retry,resetMs].filter((n):n is number=>n!==undefined&&Number.isFinite(n)&&n>=0&&n<=7*86400000);
+ return {rate_limit_source:limit!==undefined||remaining!==undefined||reset!==undefined?'platform':m.provider_code!==undefined&&m.provider_code!==null?'upstream':'unknown',...(wait.length?{retry_after_ms:Math.ceil(Math.max(...wait))}:{}),...(limit!==undefined?{rate_limit_limit:limit}:{}),...(remaining!==undefined?{rate_limit_remaining:remaining}:{})};
 }
 type Parameter=ProviderDiagnostic['parameter'];
 function refusalDetails(error:unknown):{field:string;text:string} {
@@ -84,3 +101,4 @@ export function optionalParameterRefusal(status:number,error:unknown):'reasoning
  if(!['reasoning','temperature'].includes(parameter)||/context length|too many tokens|max_tokens|moderation|content policy|safety|guardrail/.test(text))return undefined;
  return /unsupported|not support|doesn't support|not allowed|cannot.*(?:disable|set)|only.*(?:default|supported)/.test(text)?parameter as 'reasoning'|'temperature':undefined;
 }
+
