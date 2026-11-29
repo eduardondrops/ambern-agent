@@ -1,6 +1,6 @@
 # Orientações de implementação
 
-- Ler README, STATUS, ROADMAP e DECISIONS antes de alterar comportamento.
+- Ler README (e docs/TECHNICAL.md), STATUS, ROADMAP e DECISIONS antes de alterar comportamento.
 - Stack: TypeScript, Supabase, Evolution e OpenRouter/OpenAI. Cloudflare Workers hospeda a demo atual; não introduzir Vercel ou n8n no core.
 - Usar organizações e FKs compostas em todas as novas entidades multi-tenant; testar RLS com roles reais, não apenas postgres.
 - Tenant de endpoints de teste vem da configuração confiável, nunca do corpo do pedido.
